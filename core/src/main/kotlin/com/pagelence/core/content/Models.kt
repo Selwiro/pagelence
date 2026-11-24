@@ -257,6 +257,10 @@ data class BookLicense(
     val scope: String? = null,
     val note: String? = null,
     val publicDomain: List<String> = emptyList(),
+    /** Inline licence text; the package may carry the full text instead. */
+    val text: String? = null,
+    /** Package entry that holds the full text, e.g. `LICENSE-CREATOR.txt`. */
+    val file: String? = null,
 )
 
 @Serializable

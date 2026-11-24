@@ -4,6 +4,7 @@ import com.pagelence.core.content.Book
 import com.pagelence.core.content.BookSummary
 import com.pagelence.core.content.ContentIndex
 import com.pagelence.core.content.ContentManifest
+import com.pagelence.core.content.LocalizedText
 import com.pagelence.core.content.PagelenceJson
 import java.nio.file.Files
 import java.nio.file.Path
@@ -12,6 +13,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
+import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlinx.serialization.Serializable
 
@@ -42,11 +44,13 @@ class SourceStore(private val file: Path) {
  *
  * ```
  * downloaded/
- *   books-index.json       generated: books[] with size/sha256/stats
+ *   books-index.json       generated: books[] with size/sha256/stats + manifest facts
  *   books/<bookId>/book.json
- *   books/<bookId>/manifest.json   the package manifest
- *   books/<bookId>/LICENSE         optional
- *   books/<bookId>/installed.json  source, sha256, install time
+ *   books/<bookId>/manifest.json            the package manifest (format 2)
+ *   books/<bookId>/LICENSE-SOURCE.txt       optional, from licenses.source
+ *   books/<bookId>/LICENSE-CREATOR.txt      optional, from licenses.creator
+ *   books/<bookId>/cover.jpg                optional
+ *   books/<bookId>/installed.json           source, sha256, install time
  * ```
  */
 class DownloadedBooks(private val root: Path) {
@@ -88,11 +92,17 @@ class DownloadedBooks(private val root: Path) {
             PagelenceJson.encodeToString(Book.serializer(), packageFile.book),
             Charsets.UTF_8,
         )
-        temp.resolve("books-index.json").writeText(
+        temp.resolve("manifest.json").writeText(
             PagelenceJson.encodeToString(PackageManifest.serializer(), packageFile.manifest),
             Charsets.UTF_8,
         )
-        packageFile.license?.let { temp.resolve("LICENSE").writeText(it, Charsets.UTF_8) }
+        packageFile.sourceLicenseText?.let {
+            temp.resolve("LICENSE-SOURCE.txt").writeText(it, Charsets.UTF_8)
+        }
+        packageFile.creatorLicenseText?.let {
+            temp.resolve("LICENSE-CREATOR.txt").writeText(it, Charsets.UTF_8)
+        }
+        packageFile.cover?.let { temp.resolve("cover.jpg").writeBytes(it) }
         temp.resolve("installed.json").writeText(
             PagelenceJson.encodeToString(InstalledBook.serializer(), meta),
             Charsets.UTF_8,
@@ -127,8 +137,16 @@ class DownloadedBooks(private val root: Path) {
 
     private fun summarize(book: Book, bookId: String): BookSummary {
         val stats = ContentIndex(book).stats()
-        val path = booksDir.resolve(bookId).resolve("book.json")
+        val dir = booksDir.resolve(bookId)
+        val path = dir.resolve("book.json")
         val bytes = Files.readAllBytes(path)
+        // Package format 2 stores the manifest next to the book; the shelf and
+        // the detail page read level, creator, category and licences from it.
+        val manifest = runCatching {
+            val file = dir.resolve("manifest.json")
+            if (!file.exists()) null
+            else PagelenceJson.decodeFromString<PackageManifest>(file.readText(Charsets.UTF_8))
+        }.getOrNull()
         return BookSummary(
             id = book.id,
             title = book.title,
@@ -141,6 +159,13 @@ class DownloadedBooks(private val root: Path) {
             words = stats.words,
             sizeBytes = bytes.size.toLong(),
             sha256 = Hashing.sha256(bytes),
+            level = manifest?.level,
+            levelNote = manifest?.levelNote,
+            contentStatus = manifest?.contentStatus,
+            creator = manifest?.creator,
+            category = manifest?.category?.let { LocalizedText(zh = it.zh, en = it.en) },
+            tags = manifest?.tags.orEmpty(),
+            licenses = manifest?.licenses,
         )
     }
 }

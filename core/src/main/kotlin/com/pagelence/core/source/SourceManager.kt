@@ -203,11 +203,13 @@ class SourceManager(
         if (!Hashing.matches(response.body, book.sha256)) {
             return SourceResult.Err(SourceError.Checksum(book.sha256, Hashing.sha256(response.body)))
         }
-        val packageFile = when (val read = BookPackageReader.read(response.body, book.id)) {
+        val packageFile = when (
+            val read = BookPackageReader.read(response.body, book.id, appVersionCode)
+        ) {
             is SourceResult.Ok -> read.value
             is SourceResult.Err -> return read
         }
-        return install(packageFile, response.body, sourceId, book.level)
+        return install(packageFile, response.body, sourceId)
     }
 
     /**
@@ -223,11 +225,11 @@ class SourceManager(
         if (bytes.size > SourceLimits.MAX_PACKAGE_BYTES) {
             return SourceResult.Err(SourceError.TooLarge(bytes.size.toLong()))
         }
-        val packageFile = when (val read = BookPackageReader.read(bytes)) {
+        val packageFile = when (val read = BookPackageReader.read(bytes, appVersionCode = appVersionCode)) {
             is SourceResult.Ok -> read.value
             is SourceResult.Err -> return read
         }
-        return install(packageFile, bytes, sourceId, null)
+        return install(packageFile, bytes, sourceId)
     }
 
     /**
@@ -260,7 +262,6 @@ class SourceManager(
         packageFile: BookPackage,
         bytes: ByteArray,
         sourceId: String,
-        level: String?,
     ): SourceResult<InstalledBook> {
         if (packageFile.book.id in shippedBookIds()) {
             return SourceResult.Err(SourceError.AlreadyBuiltIn(packageFile.book.id))
@@ -276,7 +277,9 @@ class SourceManager(
             catalogVersion = packageFile.manifest.version,
             sha256 = Hashing.sha256(bytes),
             installedAt = now().toString(),
-            level = level,
+            // The catalog level is a pre-download hint; the package manifest is
+            // authoritative, and a local import has no catalog entry at all.
+            level = packageFile.manifest.level,
             chapters = stats.chapters,
             units = stats.units,
         )

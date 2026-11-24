@@ -1,6 +1,7 @@
 package com.pagelence.core.source
 
 import com.pagelence.core.content.Book
+import com.pagelence.core.content.BookLicenses
 import com.pagelence.core.content.LocalizedText
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
@@ -317,22 +318,64 @@ data class InstalledBook(
     val units: Int = 0,
 )
 
-/** `manifest.json` inside a `.pagelence` package. */
+/**
+ * `manifest.json` inside a `.pagelence` package — package format 2.
+ *
+ * Required fields carry no default on purpose: kotlinx.serialization then fails
+ * decoding with the missing field name, so a hand-written v1 manifest cannot be
+ * silently upgraded into a package that lacks its licences.
+ */
 @Serializable
 data class PackageManifest(
-    val schemaVersion: Int = PACKAGE_SCHEMA_VERSION,
+    val schemaVersion: Int,
     val bookId: String,
     val title: LocalizedText,
-    val version: String? = null,
-    val license: String? = null,
+    val author: String,
+    /** Who made this package: translator, editor, guide and quiz author. */
+    val creator: String,
+    val level: String,
+    val levelNote: String? = null,
+    val language: String,
+    val version: String,
+    val wordCount: Int,
+    val contentStatus: String,
+    val minAppVersionCode: Int,
+    val updatedAt: String,
+    val licenses: BookLicenses,
+    val category: PackageCategory? = null,
+    val tags: List<LocalizedText> = emptyList(),
     val note: String? = null,
 )
 
-const val PACKAGE_SCHEMA_VERSION = 1
-
+/** Display category: one of `literature`, `knowledge`, `guides`, `other`. */
 @Serializable
+data class PackageCategory(
+    val id: String,
+    val zh: String? = null,
+    val en: String? = null,
+)
+
+const val PACKAGE_SCHEMA_VERSION = 2
+
+/** A validated package: manifest, book, and the optional files it carried. */
 data class BookPackage(
     val manifest: PackageManifest,
     val book: Book,
-    val license: String? = null,
-)
+    val sourceLicenseText: String? = null,
+    val creatorLicenseText: String? = null,
+    val cover: ByteArray? = null,
+) {
+    // ByteArray gets reference equality; packages are compared field by field.
+    override fun equals(other: Any?): Boolean =
+        this === other ||
+            (other is BookPackage && manifest == other.manifest && book == other.book &&
+                sourceLicenseText == other.sourceLicenseText &&
+                creatorLicenseText == other.creatorLicenseText &&
+                (cover?.contentEquals(other.cover) ?: (other.cover == null)))
+
+    override fun hashCode(): Int =
+        31 * manifest.hashCode() + 31 * book.hashCode() +
+            31 * (sourceLicenseText?.hashCode() ?: 0) +
+            31 * (creatorLicenseText?.hashCode() ?: 0) +
+            (cover?.contentHashCode() ?: 0)
+}

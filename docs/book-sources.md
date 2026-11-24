@@ -3,7 +3,7 @@
 状态：2026-11-19 实现，同日调整书城首屏。默认源的托管地址尚未上线，`DefaultBookSource.AVAILABLE`
 为 `false`：界面不显示、打开书城也不请求；自定义源可以完整走通拉目录、下载、校验、安装与移除。
 格式已于 2026-11-20 按包格式 2 / 内容格式 3 与远程书目 catalog 规范更新，字段定义以本文与
-`core` 的 `SourceModels` 为准，内容格式见 [`docs/content-format.md`](content-format.md)。2026-11-20 已把目录格式与 `CatalogRules` 升到 2；书包manifest 仍是 1，等书籍包迁移。
+`core` 的 `SourceModels` 为准，内容格式见 [`docs/content-format.md`](content-format.md)。2026-11-20 已把目录格式与 `CatalogRules` 升到 2；**书包 manifest 已于 2026-11-24 升到 2，读取器只接受 2**，格式 1 的包会被拒绝并提示重建。
 2026-11-21 在书城右上角菜单增加「导入本地书籍包」「导入线上书籍包」与「添加源」三个入口，
 本地/线上导入走同一套包校验与安装流程（见第九节）。
 
@@ -79,13 +79,33 @@ LICENSE-CREATOR.txt    可选，制作者许可全文
 cover.jpg              可选，封面图
 ```
 
-读取规则（`BookPackageReader`）：
+读取规则（`BookPackageReader`，只读包格式 2）：
 
-- 只允许上述五个名字，拒绝目录项与其他条目；旧包的 `LICENSE` 只做迁移读，新包不再写；
+- 只允许上述五个名字；格式 1 的 `LICENSE`、`LICENSE.txt`、`README.txt` 与其他条目都拒绝，
+  提示改用 `LICENSE-SOURCE.txt` / `LICENSE-CREATOR.txt`；格式 1 的 manifest 直接拒绝并提示
+  以 `schemaVersion: 2` 重建。
 - 拒绝绝对路径、`..`、反斜杠；条目数 ≤ 8，单条 ≤ 6 MB，解压总量 ≤ 12 MB；
-- `manifest.bookId` 必须等于目录条目与 `book.json.id`；
+- `schemaVersion` 必须为 2；`bookId`、`title`、`author`、`creator`、`level`（A1–C2）、
+  `language`（`en`）、`version`（`MAJOR.MINOR.PATCH`）、`wordCount`（正数）、
+  `contentStatus`（`skeleton`/`sample`/`complete`）、`minAppVersionCode`、`updatedAt`（YYYY-MM-DD）
+  必填；`minAppVersionCode` 高于当前 App 时拒绝导入；
+- `licenses.source` 与 `licenses.creator` 都必填：`source.type` 必填，`public-domain` 必须带非空
+  的地区列表（ISO 3166-1 alpha-2）；`creator` 至少给 `url`、`text`、`file` 之一，`custom` /
+  `all-rights-reserved` 必须带 `name`；`file` 指向的条目必须真的在包内；
+- `manifest.bookId` 必须等于目录条目与 `book.json.id`；`category.id` 若填写，须是四个分类之一；
 - `cover.jpg` 若不是 JPEG 或超过 512 KB，整包拒绝；
 - 解包后再跑 `ContentValidator`，任何错误都不落库；警告放行并记入缺口。
+
+安装后的落盘布局（`DownloadedBooks`）：
+
+```
+downloaded/books/<bookId>/book.json
+downloaded/books/<bookId>/manifest.json            原样保留，书架与详情页从这里读元数据
+downloaded/books/<bookId>/LICENSE-SOURCE.txt       来自 licenses.source 的 text/file
+downloaded/books/<bookId>/LICENSE-CREATOR.txt      来自 licenses.creator 的 text/file
+downloaded/books/<bookId>/cover.jpg                有则写，详情页/书架用
+downloaded/books/<bookId>/installed.json           来源、sha256、安装时间
+```
 
 ## 四、下载与安装
 

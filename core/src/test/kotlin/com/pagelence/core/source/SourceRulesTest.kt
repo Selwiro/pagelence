@@ -2,6 +2,7 @@ package com.pagelence.core.source
 
 import com.pagelence.core.ContentFixtures
 import com.pagelence.core.content.Book
+import com.pagelence.core.content.ContentManifest
 import com.pagelence.core.content.LocalizedText
 import com.pagelence.core.content.PagelenceJson
 import java.io.ByteArrayOutputStream
@@ -115,12 +116,92 @@ class SourceRulesTest {
     }
 
     @Test
-    fun `package reader accepts a valid package`() {
-        val result = BookPackageReader.read(zip(), expectedBookId = "alice")
-        val packageFile = result.orFail()
+    fun `package reader accepts a valid format 2 package`() {
+        val packageFile = BookPackageReader.read(zip(), expectedBookId = "alice").orFail()
         assertEquals("alice", packageFile.book.id)
-        assertNotNull(packageFile.license)
-        assertTrue(packageFile.license.orEmpty().contains("Public domain"))
+        assertEquals("B1", packageFile.manifest.level)
+        assertEquals("Tester", packageFile.manifest.creator)
+        assertEquals("public-domain", packageFile.manifest.licenses.source?.type)
+        assertEquals(listOf("CN", "US"), packageFile.manifest.licenses.source?.publicDomain)
+        assertEquals("Public domain in CN and US.", packageFile.sourceLicenseText)
+        assertNull(packageFile.creatorLicenseText)
+        assertNull(packageFile.cover)
+    }
+
+    @Test
+    fun `package reader rejects format 1 packages`() {
+        val v1 = """{"schemaVersion":1,"bookId":"alice","title":{"zh":"爱丽丝","en":"Alice"},"version":"1"}"""
+        val error = BookPackageReader.read(zip(manifest = v1)).orError()
+        assertTrue(error is SourceError.BadPackage)
+        assertTrue(error.detail.contains("no longer supported"), error.detail)
+    }
+
+    @Test
+    fun `package reader rejects legacy and unexpected entries`() {
+        val legacy = zip(
+            entries = mapOf(
+                "manifest.json" to manifestJson("alice"),
+                "book.json" to bookJson("alice"),
+                "LICENSE" to "old style",
+            ),
+        )
+        val error = BookPackageReader.read(legacy).orError()
+        assertTrue(error is SourceError.BadPackage)
+        assertTrue(error.detail.contains("LICENSE-SOURCE.txt"), error.detail)
+        val unexpected = BookPackageReader.read(zip(extraEntry = "assets/x.png")).orError()
+        assertTrue(unexpected is SourceError.BadPackage)
+    }
+
+    @Test
+    fun `package reader requires both licences and public-domain regions`() {
+        val noCreator = manifestWith("""{"source":{"type":"public-domain","publicDomain":["CN"]}}""")
+        assertTrue(
+            BookPackageReader.read(zip(manifest = noCreator)).orError().detail
+                .contains("licenses.creator"),
+        )
+        val noRegions = manifestWith(
+            """{"source":{"type":"public-domain","publicDomain":[]},
+                "creator":{"type":"CC-BY-SA-4.0","url":"https://example.com/licence"}}""",
+        )
+        assertTrue(
+            BookPackageReader.read(zip(manifest = noRegions)).orError().detail
+                .contains("publicDomain"),
+        )
+    }
+
+    @Test
+    fun `package reader carries cover and inline licence text`() {
+        val cover = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2)
+        val inline = manifestWith(
+            """{"source":{"type":"public-domain","publicDomain":["CN"],"text":"PD in CN"},
+                "creator":{"type":"CC-BY-SA-4.0","text":"CC BY-SA 4.0"}}""",
+        )
+        val packageFile = BookPackageReader.read(zip(manifest = inline, cover = cover)).orFail()
+        assertEquals("PD in CN", packageFile.sourceLicenseText)
+        assertEquals("CC BY-SA 4.0", packageFile.creatorLicenseText)
+        assertTrue(assertNotNull(packageFile.cover).contentEquals(cover))
+    }
+
+    @Test
+    fun `package reader rejects a non-JPEG or oversized cover`() {
+        val notJpeg = BookPackageReader.read(
+            zip(cover = "PNG!".toByteArray()),
+        ).orError()
+        assertTrue(notJpeg.detail.contains("not a JPEG"), notJpeg.detail)
+        val tooBig = ByteArray(512 * 1024 + 1).also {
+            it[0] = 0xFF.toByte()
+            it[1] = 0xD8.toByte()
+            it[2] = 0xFF.toByte()
+        }
+        val oversized = BookPackageReader.read(zip(cover = tooBig)).orError()
+        assertTrue(oversized.detail.contains("512 KB"), oversized.detail)
+    }
+
+    @Test
+    fun `package reader rejects a package that needs a newer app`() {
+        val future = manifestJson("alice").replace("\"minAppVersionCode\":1", "\"minAppVersionCode\":9")
+        val error = BookPackageReader.read(zip(manifest = future), appVersionCode = 3).orError()
+        assertTrue(error.detail.contains("app version code 9"), error.detail)
     }
 
     @Test
@@ -137,6 +218,18 @@ class SourceRulesTest {
         val result = BookPackageReader.read(zip(bookId = "alice"), expectedBookId = "dolittle")
         assertTrue(result is SourceResult.Err)
         assertTrue(result.orError() is SourceError.BadPackage)
+    }
+
+    @Test
+    fun `package reader rejects a title that drifts from the manifest`() {
+        val drifted = zip(
+            entries = mapOf(
+                "manifest.json" to manifestJson("alice"),
+                "book.json" to bookJson("alice").replace("爱丽丝", "另一本"),
+                "LICENSE-SOURCE.txt" to "Public domain in CN and US.",
+            ),
+        )
+        assertTrue(BookPackageReader.read(drifted).orError().detail.contains("title.zh"))
     }
 
     @Test
@@ -204,6 +297,29 @@ class SourceRulesTest {
 
         assertTrue(manager.removeInstalled("alice"))
         assertNull(manager.installedBook("alice"))
+    }
+
+    @Test
+    fun `download carries manifest facts into the shelf index`() {
+        val root = Files.createTempDirectory("sources")
+        val packageBytes = zip()
+        val catalogBook = book(sha = Hashing.sha256(packageBytes), size = packageBytes.size.toLong())
+        val fetcher = FakeFetcher(mutableMapOf(catalogBook.url to HttpResult(200, packageBytes)))
+        manager(root, fetcher).download(catalogBook, DefaultBookSource.ID).orFail()
+
+        val bookDir = root.resolve("downloaded/books/alice")
+        assertTrue(bookDir.resolve("manifest.json").toFile().exists())
+        assertTrue(bookDir.resolve("LICENSE-SOURCE.txt").toFile().exists())
+
+        val index = PagelenceJson.decodeFromString<ContentManifest>(
+            root.resolve("downloaded/books-index.json").readText(),
+        )
+        val summary = index.books.single()
+        assertEquals("alice", summary.id)
+        assertEquals("B1", summary.level)
+        assertEquals("Tester", summary.creator)
+        assertEquals("public-domain", summary.licenses?.source?.type)
+        assertEquals(listOf("CN", "US"), summary.licenses?.source?.publicDomain)
     }
 
     @Test
@@ -320,11 +436,13 @@ class SourceRulesTest {
         bookId: String = "alice",
         extraEntry: String? = null,
         entries: Map<String, String>? = null,
+        manifest: String = manifestJson(bookId),
+        cover: ByteArray? = null,
     ): ByteArray {
         val files = entries?.toMutableMap() ?: mutableMapOf(
-            "manifest.json" to manifestJson(bookId),
+            "manifest.json" to manifest,
             "book.json" to bookJson(bookId),
-            "LICENSE" to "Public domain in CN and US.",
+            "LICENSE-SOURCE.txt" to "Public domain in CN and US.",
         )
         extraEntry?.let { files[it] = "{}" }
         val output = ByteArrayOutputStream()
@@ -334,12 +452,32 @@ class SourceRulesTest {
                 zip.write(content.toByteArray())
                 zip.closeEntry()
             }
+            cover?.let {
+                zip.putNextEntry(ZipEntry("cover.jpg"))
+                zip.write(it)
+                zip.closeEntry()
+            }
         }
         return output.toByteArray()
     }
 
     private fun manifestJson(bookId: String) = """
-        {"schemaVersion":1,"bookId":"$bookId","title":{"zh":"爱丽丝","en":"Alice"},"version":"1"}
+        {"schemaVersion":2,"bookId":"$bookId",
+         "title":{"zh":"爱丽丝","en":"Alice"},"author":"Lewis Carroll","creator":"Tester",
+         "level":"B1","language":"en","version":"1.0.0","wordCount":12,
+         "contentStatus":"sample","minAppVersionCode":1,"updatedAt":"2026-11-24",
+         "licenses":{
+           "source":{"type":"public-domain","publicDomain":["CN","US"],"file":"LICENSE-SOURCE.txt"},
+           "creator":{"type":"CC-BY-SA-4.0","name":"CC BY-SA 4.0",
+                      "url":"https://creativecommons.org/licenses/by-sa/4.0/"}}}
+    """.trimIndent()
+
+    private fun manifestWith(licenses: String) = """
+        {"schemaVersion":2,"bookId":"alice",
+         "title":{"zh":"爱丽丝","en":"Alice"},"author":"Lewis Carroll","creator":"Tester",
+         "level":"B1","language":"en","version":"1.0.0","wordCount":12,
+         "contentStatus":"sample","minAppVersionCode":1,"updatedAt":"2026-11-24",
+         "licenses":$licenses}
     """.trimIndent()
 
     private fun bookJson(bookId: String): String = PagelenceJson.encodeToString(
