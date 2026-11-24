@@ -46,7 +46,7 @@ def build_portable(out: Path, root: Path | None = None) -> dict:
     entries[f"{KIT}/books/.gitkeep"] = b""
 
     tools = Path(__file__).resolve().parents[1]
-    for name in ("content.py", "taxonomy.py", "root.py"):
+    for name in ("content.py", "taxonomy.py", "root.py", "manifest.py"):
         source = tools / "lib" / name
         if not source.is_file():
             raise ValueError(f"missing library: {name}")

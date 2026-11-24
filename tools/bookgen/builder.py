@@ -6,10 +6,11 @@ import re
 from datetime import date
 
 from .draft import GrammarLibrary, unit_gaps
-from .paths import BOOK_SCHEMA_VERSION, INDEX_SCHEMA_VERSION, dump, split_sentences, word_count
+from .paths import BOOK_SCHEMA_VERSION, dump, split_sentences, word_count
 from .project import Project, today
 
 from content import licence_errors, meta_errors  # noqa: E402  (paths.py set sys.path)
+from manifest import manifest_for  # noqa: E402
 
 HTML = re.compile(r"<[a-zA-Z/][^>]*>")
 
@@ -122,28 +123,6 @@ def build_book(project: Project, grammar: GrammarLibrary) -> dict:
     project.reports_dir.mkdir(parents=True, exist_ok=True)
     (project.reports_dir / "gap.json").write_text(dump(gaps), encoding="utf-8")
     return book
-
-
-def manifest_for(meta: dict, book: dict, words: int) -> dict:
-    manifest = {
-        "schemaVersion": INDEX_SCHEMA_VERSION,
-        "bookId": book["id"],
-        "title": book["title"],
-        "author": book["author"],
-        "creator": meta["creator"],
-        "level": meta["level"],
-        "language": meta["language"],
-        "version": meta["version"],
-        "wordCount": words,
-        "contentStatus": meta["contentStatus"],
-        "minAppVersionCode": meta.get("minAppVersionCode", 1),
-        "updatedAt": meta["updatedAt"],
-        "licenses": meta["licenses"],
-    }
-    for field in ("levelNote", "category", "tags", "note"):
-        if meta.get(field):
-            manifest[field] = meta[field]
-    return manifest
 
 
 def build_manifest(project: Project, book: dict) -> dict:

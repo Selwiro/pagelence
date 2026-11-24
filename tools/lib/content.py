@@ -16,6 +16,7 @@ import json
 import re
 from pathlib import Path
 
+from manifest import PACKAGE_SCHEMA_VERSION, manifest_for
 from root import repository_root
 from taxonomy import category_errors
 
@@ -30,7 +31,7 @@ BOOKS_INDEX = CONTENT / "books-index.json"
 #: `book.json` format.
 BOOK_SCHEMA_VERSION = 3
 #: Built-in index / package manifest format, independent from `book.json`.
-INDEX_SCHEMA_VERSION = 2
+INDEX_SCHEMA_VERSION = PACKAGE_SCHEMA_VERSION
 #: Editorial source metadata in `content-src/<book>/meta.json`.
 META_SCHEMA_VERSION = 2
 
@@ -266,20 +267,21 @@ def build_manifest() -> dict:
         book = json.loads(data.decode("utf-8"))
         stats = book_stats(book)
         meta = meta_by_id.get(book["id"], {})
+        package = manifest_for(meta, book, stats["words"]) if meta else {}
         entries.append({
             "id": book["id"],
-            "title": book.get("title"),
+            "title": package.get("title", book.get("title")),
             "path": book_path.relative_to(CONTENT).as_posix(),
             "schemaVersion": INDEX_SCHEMA_VERSION,
             "sizeBytes": len(data),
             "sha256": sha256_of(data),
-            "level": meta.get("level"),
-            "levelNote": meta.get("levelNote"),
-            "contentStatus": meta.get("contentStatus"),
-            "creator": meta.get("creator"),
-            "category": meta.get("category"),
-            "tags": meta.get("tags") or [],
-            "licenses": meta.get("licenses"),
+            "level": package.get("level"),
+            "levelNote": package.get("levelNote"),
+            "contentStatus": package.get("contentStatus"),
+            "creator": package.get("creator"),
+            "category": package.get("category"),
+            "tags": package.get("tags") or [],
+            "licenses": package.get("licenses"),
             **stats,
         })
     return {"schemaVersion": INDEX_SCHEMA_VERSION, "books": entries}
