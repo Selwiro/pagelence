@@ -15,11 +15,11 @@ from pathlib import Path
 from . import __version__
 from .builder import build_book, build_manifest, gap_report, validate_book
 from .draft import apply_drafts, load_grammar
-from .ingest import detect_chapters, prepare
 from .levels import UNIT_TARGET_WORDS, target_words
 from .packager import pack as pack_package
 from .paths import CEFR_LEVELS, data_file, sha256_of
-from .project import CATEGORIES, Project, new_meta, slug, today
+from .creator import create_project
+from .project import CATEGORIES, Project, today
 from .refs import Dictionary
 from .structure import preview, split_ranges
 from .worksheet import make_worksheet
@@ -81,69 +81,34 @@ def _license_from_args(args) -> dict:
 
 
 def cmd_init(args) -> int:
-    project = _project(args)
-    if project.meta_path.exists() and not args.force:
-        raise SystemExit(f"{project.root} already has meta.json; use --force or another directory")
-
     raw = _read_source(args)
-    cleaned = prepare(raw)
-    chapters = detect_chapters(cleaned)
-    title_en = (args.title_en or "").strip() or "Untitled"
-    title_zh = (args.title_zh or "").strip() or title_en
-    book_id = (args.book_id or "").strip() or slug(title_en)
-    level = args.level
-    target = target_words(level, args.target_words)
     licenses = _license_from_args(args)
-
-    project.scaffold()
-    project.save_chapters(chapters)
-    project.save_provenance({
-        "input": args.source_file or ("pasted text" if args.text is not None else "stdin"),
-        "sha256": sha256_of(cleaned.encode("utf-8")),
-        "chaptersSha256": sha256_of(project.chapters_path.read_bytes()),
-        "preparedAt": today(),
-        "license": licenses["source"],
-    })
     source = {
         "publisher": args.source_publisher or "用户自备文本",
         "note": args.source_note or "由 bookgen 从用户提供的文本生成。",
     }
     if args.source_url:
         source["url"] = args.source_url
-    meta = new_meta(
-        book_id=book_id,
-        title_zh=title_zh,
-        title_en=title_en,
+    result = create_project(
+        args.project,
+        raw,
+        title_en=args.title_en or "Untitled",
+        title_zh=args.title_zh or "",
         author=args.author or "Unknown",
         creator=args.creator or "Pagelence user",
-        level=level,
-        target=target,
+        level=args.level,
         licenses=licenses,
-        description_zh=args.description_zh or f"《{title_zh}》的英文原文。",
-        description_en=args.description_en or f"The English text of {title_en}.",
+        target_words=args.target_words,
+        category=args.category,
         source=source,
-        category=CATEGORIES[args.category],
+        description_zh=args.description_zh or "",
+        description_en=args.description_en or "",
+        input_name=args.source_file or ("pasted text" if args.text is not None else "stdin"),
+        book_id=args.book_id or "",
+        force=args.force,
     )
-    project.save_meta(meta)
-
-    ranges, flat = split_ranges(chapters, target)
-    meta["unitRanges"] = ranges
-    meta["wordCount"] = max(1, sum(item["words"] for item in flat))
-    project.save_meta(meta)
-    stats = preview(flat, target)
-
-    _print({
-        "ok": True,
-        "project": str(project.root),
-        "bookId": book_id,
-        "level": level,
-        "targetWords": target,
-        "chapters": len(chapters),
-        "units": stats["units"],
-        "words": meta["wordCount"],
-        "unitWords": stats,
-        "next": "bookgen next",
-    }, args.json)
+    result["next"] = "bookgen next"
+    _print(result, args.json)
     return 0
 
 
@@ -398,8 +363,14 @@ def cmd_doctor(args) -> int:
 
 
 def cmd_serve(args) -> int:
-    _print({"ok": False, "message": "WebUI 在 M2 实现；现在请用 bookgen next / apply。"}, True)
-    return 2
+    from .webui import serve
+
+    return serve(
+        args.workspace,
+        host=args.host,
+        port=args.port,
+        open_browser=not args.no_open,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -480,8 +451,11 @@ def build_parser() -> argparse.ArgumentParser:
     project_arg(doctor)
     doctor.set_defaults(func=cmd_doctor)
 
-    serve = sub.add_parser("serve", help="local WebUI (M2)")
-    project_arg(serve)
+    serve = sub.add_parser("serve", help="local WebUI")
+    serve.add_argument("workspace", nargs="?", default="books", help="directory holding book projects")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--no-open", action="store_true", help="do not open a browser")
     serve.set_defaults(func=cmd_serve)
 
     return parser

@@ -1,0 +1,87 @@
+"""Create a book project from text. Shared by the CLI and the WebUI."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from .ingest import detect_chapters, prepare
+from .levels import target_words as level_target
+from .paths import sha256_of
+from .project import CATEGORIES, Project, new_meta, slug, today
+from .structure import preview, split_ranges
+
+
+def create_project(
+    root: Path | str,
+    raw_text: str,
+    *,
+    title_en: str,
+    title_zh: str = "",
+    author: str = "Unknown",
+    creator: str = "Pagelence user",
+    level: str = "B1",
+    licenses: dict,
+    target_words: int | None = None,
+    category: str = "other",
+    source: dict | None = None,
+    description_zh: str = "",
+    description_en: str = "",
+    input_name: str = "pasted text",
+    book_id: str = "",
+    force: bool = False,
+) -> dict:
+    project = Project(root)
+    if project.meta_path.exists() and not force:
+        raise ValueError(f"{project.root} already has meta.json; use --force or another directory")
+
+    cleaned = prepare(raw_text)
+    chapters = detect_chapters(cleaned)
+    title_en = (title_en or "").strip() or "Untitled"
+    title_zh = (title_zh or "").strip() or title_en
+    target = level_target(level, target_words)
+    book_id = (book_id or "").strip() or slug(title_en)
+
+    project.scaffold()
+    project.save_chapters(chapters)
+    project.save_provenance({
+        "input": input_name,
+        "sha256": sha256_of(cleaned.encode("utf-8")),
+        "chaptersSha256": sha256_of(project.chapters_path.read_bytes()),
+        "preparedAt": today(),
+        "license": licenses["source"],
+    })
+    meta = new_meta(
+        book_id=book_id,
+        title_zh=title_zh,
+        title_en=title_en,
+        author=author,
+        creator=creator,
+        level=level,
+        target=target,
+        licenses=licenses,
+        description_zh=description_zh or f"《{title_zh}》的英文原文。",
+        description_en=description_en or f"The English text of {title_en}.",
+        source=source or {
+            "publisher": "用户自备文本",
+            "note": "由 bookgen 从用户提供的文本生成。",
+        },
+        category=CATEGORIES.get(category) or CATEGORIES["other"],
+    )
+    project.save_meta(meta)
+
+    ranges, flat = split_ranges(chapters, target)
+    meta["unitRanges"] = ranges
+    meta["wordCount"] = max(1, sum(item["words"] for item in flat))
+    project.save_meta(meta)
+
+    return {
+        "ok": True,
+        "project": str(project.root),
+        "bookId": book_id,
+        "level": level,
+        "targetWords": target,
+        "chapters": len(chapters),
+        "units": len(flat),
+        "words": meta["wordCount"],
+        "unitWords": preview(flat, target),
+    }

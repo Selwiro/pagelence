@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="bookgen-token" content="__TOKEN__">
+  <title>制书台 · bookgen</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark">P</span>
+      <div>
+        <strong>制书台</strong>
+        <span class="muted">bookgen · 本机运行</span>
+      </div>
+    </div>
+    <div class="project-picker">
+      <label for="projectSelect">当前工程</label>
+      <select id="projectSelect"></select>
+      <button id="refreshProject" class="ghost" title="刷新">↻</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="import" class="active">导入</button>
+    <button data-tab="structure">结构</button>
+    <button data-tab="generate">生成</button>
+    <button data-tab="review">审校</button>
+    <button data-tab="pack">打包</button>
+  </nav>
+
+  <main>
+    <section id="tab-import" class="tab active">
+      <div class="grid two">
+        <div class="card">
+          <h2>从文本建书</h2>
+          <p class="muted">英文纯文本或 Markdown。段与段之间空一行；<code>CHAPTER I.</code> 这类标题会被识别为章。</p>
+          <label>工程目录名 <input id="initName" placeholder="harbour" autocomplete="off"></label>
+          <label>正文
+            <textarea id="initText" rows="12" placeholder="Paste the English text here…"></textarea>
+          </label>
+          <label class="file">或选择 .txt / .md 文件 <input id="initFile" type="file" accept=".txt,.md,text/plain,text/markdown"></label>
+          <div class="row">
+            <label>等级 <select id="initLevel"></select></label>
+            <label>分类 <select id="initCategory"></select></label>
+          </div>
+          <div class="row">
+            <label>书名（中文） <input id="initTitleZh" placeholder="港灯"></label>
+            <label>书名（英文） <input id="initTitleEn" placeholder="The Harbour Light"></label>
+          </div>
+          <div class="row">
+            <label>作者 <input id="initAuthor" placeholder="Author"></label>
+            <label>制作者 <input id="initCreator" placeholder="你的名字"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>权利声明</h2>
+          <p class="muted">决定这个包能不能分享，必须如实填写。</p>
+          <label>来源许可
+            <select id="initLicense">
+              <option value="personal-use">自备自用（仅限本机）</option>
+              <option value="public-domain">公版</option>
+              <option value="permission">已获授权</option>
+              <option value="original">原创</option>
+            </select>
+          </label>
+          <label id="pdRow">公版地区 <input id="initPublicDomain" value="CN,US" placeholder="CN,US"></label>
+          <label>许可说明
+            <textarea id="initLicenseNote" rows="3" placeholder="personal-use：自备文本，仅限个人使用；permission：授权方与范围"></textarea>
+          </label>
+          <label>来源链接（可选） <input id="initSourceUrl" placeholder="https://…"></label>
+          <div class="notice" id="licenseNotice"></div>
+          <button id="createBook" class="primary">创建工程</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-structure" class="tab">
+      <div class="card">
+        <div class="row between">
+          <h2>结构预览</h2>
+          <button id="reloadStructure" class="ghost">刷新</button>
+        </div>
+        <p class="muted">单元在自然段边界切开，句子切分与阅读器一致；切完即冻结。</p>
+        <div id="structureSummary" class="summary"></div>
+        <div id="structureBody"></div>
+      </div>
+    </section>
+
+    <section id="tab-generate" class="tab">
+      <div class="grid two">
+        <div class="card">
+          <h2>模型接口</h2>
+          <p class="muted">OpenAI-compatible。本地 Ollama 示例：<code>http://127.0.0.1:11434/v1</code>，key 可留空。</p>
+          <label>Base URL <input id="cfgBaseUrl" placeholder="https://api.openai.com/v1"></label>
+          <label>模型 <input id="cfgModel" placeholder="gpt-4o-mini"></label>
+          <label>API Key <input id="cfgKey" type="password" placeholder="留空则沿用已保存的 key"></label>
+          <div class="row">
+            <button id="saveConfig" class="ghost">保存设置</button>
+            <span id="keyState" class="muted"></span>
+          </div>
+          <div class="notice">Key 只存在本机 <code>~/.pagelence/config.json</code>（0600），不会进书籍包。</div>
+        </div>
+
+        <div class="card">
+          <h2>生成学习内容</h2>
+          <label>范围
+            <select id="genMode">
+              <option value="gaps">只补缺口（推荐）</option>
+              <option value="all">全部单元重写</option>
+            </select>
+          </label>
+          <div class="row">
+            <button id="startJob" class="primary">开始生成</button>
+            <button id="cancelJob" class="ghost">取消</button>
+          </div>
+          <div class="progress"><div id="jobBar"></div></div>
+          <div id="jobState" class="muted">空闲</div>
+          <div id="jobErrors" class="errors"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-review" class="tab">
+      <div class="card">
+        <div class="row between">
+          <h2>审校</h2>
+          <div class="row">
+            <select id="unitSelect"></select>
+            <button id="loadUnit" class="ghost">载入</button>
+          </div>
+        </div>
+        <p class="muted">逐句改译文；提示、测验、语法用 JSON 编辑。保存时按同一套规则校验。</p>
+        <div id="unitGaps" class="summary"></div>
+        <div class="row">
+          <label>单元标题（中文） <input id="unitTitleZh"></label>
+          <label>单元标题（英文） <input id="unitTitleEn"></label>
+        </div>
+        <div class="row">
+          <label>导读（中文） <textarea id="unitIntroZh" rows="3"></textarea></label>
+          <label>导读（英文） <textarea id="unitIntroEn" rows="3"></textarea></label>
+        </div>
+        <h3>句译</h3>
+        <div id="sentenceRows" class="sentences"></div>
+        <h3>提示 hints（JSON 数组）</h3>
+        <textarea id="unitHints" rows="6" class="code"></textarea>
+        <h3>测验 quiz（JSON 数组）</h3>
+        <textarea id="unitQuiz" rows="8" class="code"></textarea>
+        <h3>语法 grammar（JSON 对象）</h3>
+        <textarea id="unitGrammar" rows="6" class="code"></textarea>
+        <div class="row">
+          <button id="saveUnit" class="primary">保存本单元</button>
+          <span id="unitSaveState" class="muted"></span>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-pack" class="tab">
+      <div class="card">
+        <h2>打包</h2>
+        <p class="muted">包格式 2，可直接导入 Android 书城；<code>personal-use</code> 只允许本机使用。</p>
+        <div class="row">
+          <label>最低完整度
+            <select id="packMin">
+              <option value="complete">complete（推荐）</option>
+              <option value="sample">sample</option>
+              <option value="readable">readable（只要能读）</option>
+            </select>
+          </label>
+          <button id="packButton" class="primary">生成 .pagelence</button>
+        </div>
+        <div id="packResult" class="result"></div>
+        <h3>工程状态</h3>
+        <div id="projectStatus" class="summary"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

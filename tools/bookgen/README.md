@@ -6,6 +6,12 @@
 
 当前是 **M1**：纯文本 → 可读包 / 完整包，命令行内核已可用；WebUI 与书名检索在 M2/M3。
 
+## 两种入口
+
+- **WebUI**：`./bookgen serve`，浏览器打开 <http://127.0.0.1:8765>。填自己的 API（或本地 Ollama），
+  在页面里导入、生成、审校、打包。
+- **GUI Agent**：把工具文件夹交给 DSH / Codex / Cursor，读 `AGENTS.md` 自己跑。
+
 ## 一分钟上手
 
 把书放进 `input/`，然后把它当工作区交给 GUI Agent（DSH、Codex、Cursor、Claude Code），
