@@ -28,7 +28,7 @@ content/
   grammar/grammar-library.json      语法库 schema 2，随应用；256 条，与教員版 1:1
   third-party/                      通用核心词典/词级/词频的 JSON 构建源、lexicon.bin 与许可文本
 content-src/<book>/meta.json        编辑源：包元数据、章题、切分参数
-content-src/<book>/units/*.json     编辑源：已编写的学习单元
+content-src/<book>/chapter-NN.json   编辑源：每章的学习内容（标题/导读/句译/提示/测验/语法）
 content-src/shelf.json              编辑源：书架顺序、状态、封面子字与钩子
 reports/<bookId>.gap.json           编辑产物：内容缺口、提示重复率、长难句候选（不进 APK）
 ```

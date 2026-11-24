@@ -122,8 +122,13 @@ class FileContentRepository(
 
     private val grammar: Map<String, GrammarPoint> by lazy {
         val path = "grammar/grammar-library.json"
-        if (!shipped.exists(path)) emptyMap()
-        else PagelenceJson.decodeFromString<GrammarLibrary>(shipped.readText(path)).points.associateBy { it.id }
+        if (!shipped.exists(path)) {
+            emptyMap()
+        } else {
+            val library = PagelenceJson.decodeFromString<GrammarLibrary>(shipped.readText(path))
+            requireContentVersion(path, library.schemaVersion, GRAMMAR_SCHEMA_VERSION)
+            library.points.associateBy { it.id }
+        }
     }
 
     private val levels: WordLevelTable by lazy {
@@ -169,7 +174,11 @@ class FileContentRepository(
         val source = sourceOf(summary)
         val path = summary.path.substringBeforeLast('/') + "/outline.json"
         if (!source.exists(path)) return@getOrPut null
-        runCatching { PagelenceJson.decodeFromString<ContentOutline>(source.readText(path)) }.getOrNull()
+        runCatching {
+            val outline = PagelenceJson.decodeFromString<ContentOutline>(source.readText(path))
+            requireContentVersion(path, outline.schemaVersion, OUTLINE_SCHEMA_VERSION)
+            outline
+        }.getOrNull()
     }
 
     override fun grammarPoint(id: String): GrammarPoint? = grammar[id]
@@ -214,8 +223,11 @@ class FileContentRepository(
     }
 
     companion object {
-        fun loadManifest(source: ContentSource): ContentManifest =
-            PagelenceJson.decodeFromString(source.readText("books-index.json"))
+        fun loadManifest(source: ContentSource): ContentManifest {
+            val manifest = PagelenceJson.decodeFromString<ContentManifest>(source.readText("books-index.json"))
+            requireContentVersion("books-index.json", manifest.schemaVersion, INDEX_SCHEMA_VERSION)
+            return manifest
+        }
 
         /** File-based convenience, used by tests and tools. */
         fun loadManifest(contentDir: Path): ContentManifest = loadManifest(FileContentSource(contentDir))

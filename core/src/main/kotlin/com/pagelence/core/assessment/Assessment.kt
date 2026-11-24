@@ -70,7 +70,7 @@ data class AssessmentBank(
     fun byLevel(level: CefrLevel): List<AssessmentQuestion> = questions.filter { it.level == level }
 }
 
-const val ASSESSMENT_SCHEMA_VERSION = 1
+const val ASSESSMENT_SCHEMA_VERSION = 2
 
 /** One quick/full plan: the drawn questions plus the passages they need. */
 data class AssessmentPlan(

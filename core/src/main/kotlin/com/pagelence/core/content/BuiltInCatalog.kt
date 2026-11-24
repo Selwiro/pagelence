@@ -69,9 +69,11 @@ class FileBuiltInStoreCatalog(private val source: ContentSource) {
 
     fun catalog(): BuiltInStoreCatalog {
         if (!source.exists("store.json")) return BuiltInStoreCatalog()
-        return runCatching {
+        val catalog = runCatching {
             PagelenceJson.decodeFromString<BuiltInStoreCatalog>(source.readText("store.json"))
         }.getOrDefault(BuiltInStoreCatalog())
+        requireContentVersion("store.json", catalog.schemaVersion, INDEX_SCHEMA_VERSION)
+        return catalog
     }
 
     fun books(): List<BuiltInStoreBook> = StoreCatalogRules.visible(catalog().books)

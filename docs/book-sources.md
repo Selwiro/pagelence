@@ -141,7 +141,8 @@ downloaded/books/<bookId>/installed.json           来源、sha256、安装时�
 - `network_security_config` 默认禁止明文 HTTP，仅对 `localhost`、`127.0.0.1`、`10.0.2.2`
   放行，供本机调试；
 - 下载的书只存在应用私有目录；源地址、下载记录与错误不会上传任何服务器；
-- 留在 `state.json` 的进度仍按原规则本地保存，导出与 WebDAV 尚未实现。
+- 进度仍保存在本地 `state.json`；本地导出/导入与 WebDAV 同步已实现，见
+  [进度格式](progress-format.md) 与 [WebDAV 同步](webdav-sync.md)。
 
 ## 八、当前托管状态与书城首屏
 

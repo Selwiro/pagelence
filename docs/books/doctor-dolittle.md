@@ -123,6 +123,7 @@ python3 tools/validate/validate_content.py    # 全书内容门禁
   从句标记），已写 1 条示例；后续可按报告逐章补，不影响本书完整性。
 - **语法点分布**：103 个单元用到 55 个 CEFR-J 条目，`if` 条件、`as soon as`、`so…that`、
   `although` 等复现较多，属复习式复用；库外方言与古旧用法不单独开点。
-- **包 manifest**：本书是内置书，随 APK 分发，不走 `.pagelence` 打包；包格式 2 的写入与读取
-  仍待书籍包侧迁移（遗留）。`meta.licenses` 已按包规范备好，迁移时直接生成 manifest。
+- **包 manifest**：本书是内置书，随 APK 分发，不走 `.pagelence` 打包；读取器已只认包格式 2
+  （2026-11-24，T170）。`meta.licenses` 按包规范写，可以直接生成 manifest；生成 manifest 的
+  打包器尚未建，随书籍包制作 CLI 一起补。
 - **与 Web 版无关**：本包是新做的 Android 内容，不复用、也不回写 `work/web/`。
