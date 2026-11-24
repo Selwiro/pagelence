@@ -170,6 +170,17 @@ class SourceRulesTest {
     }
 
     @Test
+    fun `package reader accepts a personal-use source licence`() {
+        val personal = manifestWith(
+            """{"source":{"type":"personal-use","note":"自备文本，仅限个人使用。"},
+                "creator":{"type":"CC-BY-SA-4.0","url":"https://example.com/licence"}}""",
+        )
+        val packageFile = BookPackageReader.read(zip(manifest = personal)).orFail()
+        assertEquals("personal-use", packageFile.manifest.licenses.source?.type)
+        assertEquals("自备文本，仅限个人使用。", packageFile.manifest.licenses.source?.note)
+    }
+
+    @Test
     fun `package reader carries cover and inline licence text`() {
         val cover = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2)
         val inline = manifestWith(

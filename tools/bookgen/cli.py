@@ -382,6 +382,19 @@ def cmd_doctor(args) -> int:
     return 0
 
 
+def cmd_builtin(args) -> int:
+    from .builtin import builtin_books, check_builtin, pack_builtin
+
+    if args.check:
+        result = check_builtin()
+    elif args.id == "all":
+        result = {"ok": True, "books": [pack_builtin(item["id"], args.out) for item in builtin_books()]}
+    else:
+        result = pack_builtin(args.id, args.out)
+    _print(result, True)
+    return 0 if result.get("ok") else 1
+
+
 def cmd_lint(args) -> int:
     from .lint import lint_project
 
@@ -531,6 +544,12 @@ def build_parser() -> argparse.ArgumentParser:
     doctor = sub.add_parser("doctor", help="check environment and data")
     project_arg(doctor)
     doctor.set_defaults(func=cmd_doctor)
+
+    builtin = sub.add_parser("builtin", help="package the shipped books")
+    builtin.add_argument("--id", default="all")
+    builtin.add_argument("--out", default="dist/builtin")
+    builtin.add_argument("--check", action="store_true")
+    builtin.set_defaults(func=cmd_builtin)
 
     lint = sub.add_parser("lint", help="style report for a project")
     project_arg(lint)

@@ -23,8 +23,7 @@ ENTRY_NAMES = {
 }
 
 
-def license_texts(project: Project) -> dict[str, bytes]:
-    meta = project.load_meta()
+def license_texts(meta: dict) -> dict[str, bytes]:
     source = meta["licenses"]["source"]
     creator = meta["licenses"]["creator"]
 
@@ -70,10 +69,9 @@ def license_texts(project: Project) -> dict[str, bytes]:
     }
 
 
-def manifest_with_files(project: Project, manifest: dict) -> dict:
+def manifest_with_files(meta: dict, manifest: dict) -> dict:
     """Point both licences at the files the package always carries."""
     manifest = copy.deepcopy(manifest)
-    files = license_texts(project)
     for key, name in (("source", "LICENSE-SOURCE.txt"), ("creator", "LICENSE-CREATOR.txt")):
         licence = manifest["licenses"][key]
         if not licence.get("text"):
@@ -81,7 +79,7 @@ def manifest_with_files(project: Project, manifest: dict) -> dict:
     return manifest
 
 
-def _write_zip(entries: dict[str, bytes]) -> bytes:
+def write_zip(entries: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for name in sorted(entries):
@@ -107,14 +105,18 @@ def check_entries(entries: dict[str, bytes]) -> list[str]:
     return errors
 
 
+def package_entries(meta: dict, book_bytes: bytes, manifest: dict) -> dict[str, bytes]:
+    entries = {"book.json": book_bytes}
+    entries.update(license_texts(meta))
+    manifest = manifest_with_files(meta, manifest)
+    entries["manifest.json"] = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+    return entries
+
+
 def pack(project: Project, book: dict, manifest: dict) -> dict:
-    entries = {
-        "book.json": project.book_path.read_bytes(),
-    }
-    entries.update(license_texts(project))
-    manifest = manifest_with_files(project, manifest)
-    project.manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    entries["manifest.json"] = project.manifest_path.read_bytes()
+    meta = project.load_meta()
+    entries = package_entries(meta, project.book_path.read_bytes(), manifest)
+    project.manifest_path.write_bytes(entries["manifest.json"])
     errors = check_entries(entries)
     if errors:
         raise ValueError("; ".join(errors))
@@ -122,7 +124,7 @@ def pack(project: Project, book: dict, manifest: dict) -> dict:
     if uncompressed > 12 * 1024 * 1024:
         raise ValueError(f"uncompressed package is {uncompressed} bytes, the limit is 12 MiB")
 
-    data = _write_zip(entries)
+    data = write_zip(entries)
     if len(data) > MAX_PACKAGE_BYTES:
         raise ValueError(f"package is {len(data)} bytes, the limit is {MAX_PACKAGE_BYTES}")
 

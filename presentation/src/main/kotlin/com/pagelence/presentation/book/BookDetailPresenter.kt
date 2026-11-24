@@ -122,12 +122,7 @@ class BookDetailPresenter(
 
     private fun licenseLabel(license: BookLicense?): String? {
         if (license == null) return null
-        val label = when (license.type) {
-            "public-domain" -> if (language == UiLanguage.ZH) "公有领域" else "Public domain"
-            "permission" -> if (language == UiLanguage.ZH) "授权使用" else "By permission"
-            "original" -> if (language == UiLanguage.ZH) "原创" else "Original"
-            else -> license.name ?: license.type
-        } ?: return null
+        val label = licenseTypeLabel(license.type, language) ?: license.name ?: license.type
         if (license.publicDomain.isEmpty()) return label
         val regions = license.publicDomain.joinToString(
             if (language == UiLanguage.ZH) "、" else ", ",

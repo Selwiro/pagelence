@@ -254,7 +254,8 @@ GitHub Releases，两者都走系统浏览器，不在应用内发网络请求�
 包格式 2 的 `.pagelence`，内置书与自制书走同一条导入通道。它用 `next`/`apply` 状态机
 同时服务两种入口——有 API 的人用 WebUI（M2），有 DSH / Codex 等套餐的人把文件夹交给
 GUI Agent，一句话做完一本。来源许可支持 `public-domain`、`permission`、`original` 与
-`personal-use`（自备自用、不可分发）。用法见 [`tools/bookgen/README.md`](tools/bookgen/README.md)，
+`personal-use`（自备自用、不可分发）。已具备 WebUI、便携套件、Gutendex 书名检索、EPUB 导入、
+lint 与 `catalog.json` 分享。用法见 [`tools/bookgen/README.md`](tools/bookgen/README.md)，
 契约见 [`management/bookgen-design.md`](../management/bookgen-design.md)。
 
 ## 下载

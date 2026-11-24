@@ -124,9 +124,7 @@ def build_book(project: Project, grammar: GrammarLibrary) -> dict:
     return book
 
 
-def build_manifest(project: Project, book: dict) -> dict:
-    meta = project.load_meta()
-    stats = _book_stats(book)
+def manifest_for(meta: dict, book: dict, words: int) -> dict:
     manifest = {
         "schemaVersion": INDEX_SCHEMA_VERSION,
         "bookId": book["id"],
@@ -136,7 +134,7 @@ def build_manifest(project: Project, book: dict) -> dict:
         "level": meta["level"],
         "language": meta["language"],
         "version": meta["version"],
-        "wordCount": stats["words"],
+        "wordCount": words,
         "contentStatus": meta["contentStatus"],
         "minAppVersionCode": meta.get("minAppVersionCode", 1),
         "updatedAt": meta["updatedAt"],
@@ -145,6 +143,12 @@ def build_manifest(project: Project, book: dict) -> dict:
     for field in ("levelNote", "category", "tags", "note"):
         if meta.get(field):
             manifest[field] = meta[field]
+    return manifest
+
+
+def build_manifest(project: Project, book: dict) -> dict:
+    meta = project.load_meta()
+    manifest = manifest_for(meta, book, _book_stats(book)["words"])
     project.manifest_path.write_text(dump(manifest), encoding="utf-8")
     return manifest
 
