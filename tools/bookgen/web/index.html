@@ -163,6 +163,7 @@
         <textarea id="unitGrammar" rows="6" class="code"></textarea>
         <div class="row">
           <button id="saveUnit" class="primary">保存本单元</button>
+          <button id="regenUnit" class="ghost">重新生成此单元</button>
           <span id="unitSaveState" class="muted"></span>
         </div>
       </div>
@@ -183,6 +184,25 @@
           <button id="packButton" class="primary">生成 .pagelence</button>
         </div>
         <div id="packResult" class="result"></div>
+
+        <h3>风格报告</h3>
+        <div class="row">
+          <button id="lintButton" class="ghost">运行 lint</button>
+          <span class="muted">只报告，不阻断打包</span>
+        </div>
+        <div id="lintReport" class="summary hidden"></div>
+
+        <h3>分享目录</h3>
+        <p class="muted">只放行 public-domain 与 original；permission 需勾选确认；personal-use 一律拒绝。</p>
+        <div class="row">
+          <label>资源前缀 URL（可选） <input id="shareUrlBase" placeholder="https://example.com/books"></label>
+        </div>
+        <div class="row">
+          <label><input id="sharePermission" type="checkbox" style="display:inline;width:auto"> 授权范围允许再分发</label>
+          <button id="shareButton" class="ghost">导出分享目录</button>
+        </div>
+        <div id="shareResult" class="result"></div>
+
         <h3>工程状态</h3>
         <div id="projectStatus" class="summary"></div>
       </div>

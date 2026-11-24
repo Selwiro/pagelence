@@ -78,6 +78,17 @@ books/harbour/
 
 `personal-use` 的包会在 `LICENSE-SOURCE.txt` 里写明「仅限个人使用」，打包器不提供分享入口。
 
+## 审校、lint 与分享
+
+```sh
+./bookgen lint books/harbour --json
+./bookgen share books/harbour --out dist/share --url-base https://example.com/books
+```
+
+`lint` 报告缺句译、导读长度、`hints` 与词典重复、测验答案位置、语法 `focus` 长度，只报告不阻断。
+`share` 只放行 `public-domain` 与 `original`；`permission` 需 `--allow-permission`；
+`personal-use` 一律拒绝。目录字段按 App 内容规范 §3.6.3 的 `catalog.json`。
+
 ## 便携套件
 
 没有仓库、只想把一个文件夹发给别人或交给 Agent：

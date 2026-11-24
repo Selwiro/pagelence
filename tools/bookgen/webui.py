@@ -79,12 +79,14 @@ class Workspace:
 
 
 class GenerationJob(threading.Thread):
-    def __init__(self, workspace: Workspace, project_name: str, provider: ProviderConfig, mode: str = "gaps"):
+    def __init__(self, workspace: Workspace, project_name: str, provider: ProviderConfig,
+                 mode: str = "gaps", unit_ids: list[str] | None = None):
         super().__init__(daemon=True)
         self.workspace = workspace
         self.project_name = project_name
         self.provider = provider
         self.mode = mode
+        self.unit_ids = unit_ids
         self.cancel_event = threading.Event()
         self.lock = threading.Lock()
         self.state = "queued"
@@ -134,6 +136,8 @@ class GenerationJob(threading.Thread):
             pending = [unit["id"] for unit in report["units"] if unit["gaps"]]
             if self.mode == "all":
                 pending = [unit.id for unit in project.units()]
+            if self.unit_ids:
+                pending = list(self.unit_ids)
             self._set(total=len(pending))
 
             for unit_id in pending:
@@ -228,7 +232,7 @@ class BookgenApp:
         return load_config(self.config_path)
 
     def start_job(self, project: str, base_url: str | None, model: str | None,
-                  api_key: str | None, mode: str) -> GenerationJob:
+                  api_key: str | None, mode: str, unit: str | None = None) -> GenerationJob:
         with self.job_lock:
             if self.job and self.job.is_alive():
                 raise ValueError("已有生成任务在跑，先等它结束或取消")
@@ -243,7 +247,7 @@ class BookgenApp:
             if not ok:
                 raise ValueError(message)
             save_config(config, self.config_path)
-            job = GenerationJob(self.workspace, project, config, mode=mode)
+            job = GenerationJob(self.workspace, project, config, mode=mode, unit_ids=[unit] if unit else None)
             self.job = job
             job.start()
             return job
@@ -435,6 +439,12 @@ def make_handler(app: BookgenApp):
                 query = query.get("q", "")
                 self._json({"ok": True, "results": search_public_domain(query)})
                 return
+            if path == "/api/lint":
+                from .lint import lint_project
+
+                project = app.workspace.get(query.get("project", ""))
+                self._json(lint_project(project))
+                return
             if path == "/api/download":
                 project = app.workspace.get(query.get("project", ""))
                 meta = project.load_meta()
@@ -511,6 +521,7 @@ def make_handler(app: BookgenApp):
                     payload.get("model"),
                     payload.get("apiKey"),
                     str(payload.get("mode") or "gaps"),
+                    payload.get("unit"),
                 )
                 self._json({"ok": True, "job": job.snapshot()})
                 return
@@ -551,6 +562,19 @@ def make_handler(app: BookgenApp):
                 drafts = project.read_drafts()
                 result = apply_drafts(project, drafts, grammar)
                 self._json(result, 200 if not result["errors"] else 400)
+                return
+            if path == "/api/share":
+                from .share import share
+
+                project = app.workspace.get(str(payload.get("project") or ""))
+                result = share(
+                    project,
+                    project.dist_dir / "share",
+                    url_base=str(payload.get("urlBase") or ""),
+                    allow_permission=bool(payload.get("allowPermission")),
+                    min_status=str(payload.get("minStatus") or "complete"),
+                )
+                self._json(result)
                 return
             if path == "/api/pack":
                 project = app.workspace.get(str(payload.get("project") or ""))

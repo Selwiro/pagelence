@@ -382,6 +382,35 @@ def cmd_doctor(args) -> int:
     return 0
 
 
+def cmd_lint(args) -> int:
+    from .lint import lint_project
+
+    project = _project(args)
+    report = lint_project(project)
+    if args.json:
+        _print(report, True)
+    else:
+        print(f"{report['completeUnits']}/{report['units']} units complete; {len(report['issues'])} issue(s)")
+        for issue in report["issues"]:
+            print(f"  [{issue['severity']}] {issue['unitId']} {issue['code']}: {issue['message']}")
+    return 0
+
+
+def cmd_share(args) -> int:
+    from .share import share
+
+    project = _project(args)
+    result = share(
+        project,
+        args.out,
+        url_base=args.url_base,
+        allow_permission=args.allow_permission,
+        min_status=args.min_status,
+    )
+    _print(result, True)
+    return 0
+
+
 def cmd_lookup(args) -> int:
     from .lookup import search_metadata, search_public_domain
 
@@ -502,6 +531,18 @@ def build_parser() -> argparse.ArgumentParser:
     doctor = sub.add_parser("doctor", help="check environment and data")
     project_arg(doctor)
     doctor.set_defaults(func=cmd_doctor)
+
+    lint = sub.add_parser("lint", help="style report for a project")
+    project_arg(lint)
+    lint.set_defaults(func=cmd_lint)
+
+    share = sub.add_parser("share", help="write a package and catalog entry")
+    project_arg(share)
+    share.add_argument("--out", default="dist/share")
+    share.add_argument("--url-base", default="", help="public base URL for package files")
+    share.add_argument("--allow-permission", action="store_true")
+    share.add_argument("--min-status", choices=("readable", "sample", "complete"), default="complete")
+    share.set_defaults(func=cmd_share)
 
     lookup = sub.add_parser("lookup", help="search public-domain titles")
     lookup.add_argument("query")

@@ -53,7 +53,7 @@ document.querySelectorAll('#tabs button').forEach((button) => {
     document.querySelectorAll('.tab').forEach((tab) => tab.classList.toggle('active', tab.id === `tab-${button.dataset.tab}`));
     if (button.dataset.tab === 'structure') loadStructure();
     if (button.dataset.tab === 'review') loadUnitList();
-    if (button.dataset.tab === 'pack') loadProject();
+    if (button.dataset.tab === 'pack') { loadProject(); loadLint(); }
   });
 });
 
@@ -435,6 +435,69 @@ $('saveUnit').addEventListener('click', async () => {
   $('unitSaveState').textContent = data.gaps.length ? `已保存；剩余缺口：${data.gaps.join('、')}` : '已保存，本单元完整';
   await loadStructure();
   await loadProject();
+});
+
+/* ---------- lint / regen / share ---------- */
+
+$('lintButton').addEventListener('click', loadLint);
+
+async function loadLint() {
+  if (!state.project) return;
+  try {
+    const report = await api(`/api/lint?project=${encodeURIComponent(state.project)}`);
+    $('lintReport').classList.remove('hidden');
+    $('lintReport').textContent = [
+      `${report.completeUnits}/${report.units} 个单元完整`,
+      `提示 ${report.counts.hintCount} 条，其中与词典重复 ${report.counts.hintOverlap} 条`,
+      ...report.issues.slice(0, 40).map((issue) => `· [${issue.severity}] ${issue.unitId} ${issue.message}`),
+    ].join('\n');
+  } catch (error) {
+    $('lintReport').classList.remove('hidden');
+    $('lintReport').textContent = error.message;
+  }
+}
+
+$('regenUnit').addEventListener('click', async () => {
+  if (!state.project || !state.sheet) { toast('先载入一个单元', true); return; }
+  try {
+    await api('/api/generate', {
+      method: 'POST',
+      body: {
+        project: state.project,
+        unit: state.sheet.unitId,
+        mode: 'gaps',
+        baseUrl: $('cfgBaseUrl').value.trim(),
+        model: $('cfgModel').value.trim(),
+        apiKey: $('cfgKey').value.trim(),
+      },
+    });
+    $('cfgKey').value = '';
+    toast(`已开始重新生成 ${state.sheet.unitId}`);
+    document.querySelector('#tabs button[data-tab="generate"]').click();
+    startPolling();
+  } catch (error) { toast(error.message, true); }
+});
+
+$('shareButton').addEventListener('click', async () => {
+  if (!state.project) { toast('先选择工程', true); return; }
+  try {
+    const result = await api('/api/share', {
+      method: 'POST',
+      body: {
+        project: state.project,
+        urlBase: $('shareUrlBase').value.trim(),
+        allowPermission: $('sharePermission').checked,
+        minStatus: $('packMin').value,
+      },
+    });
+    $('shareResult').innerHTML = `
+      <div class="notice">已写入 <code>${esc(result.catalog)}</code><br>
+      包：<code>${esc(result.package)}</code><br>
+      URL：<code>${esc(result.entry.url)}</code></div>`;
+    toast('分享目录已更新');
+  } catch (error) {
+    $('shareResult').innerHTML = `<div class="notice warn">${esc(error.message)}</div>`;
+  }
 });
 
 /* ---------- pack ---------- */

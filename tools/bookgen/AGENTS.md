@@ -46,6 +46,8 @@
 ./bookgen gaps books/harbour --json          # 还差什么
 ./bookgen validate books/harbour --json      # 重建并校验
 ./bookgen pack books/harbour --min-status complete --json
+./bookgen lint books/harbour --json
+./bookgen share books/harbour --out dist/share --url-base https://… --json
 ```
 
 在 Pagelence 仓库里也可以从 `work/android/` 运行 `python3 tools/bookgen ...`，
@@ -69,7 +71,7 @@
 2. 不自造语法 `pointId`。
 3. 不跳过缺口，不把空白单元说成完成。
 4. 不把中文写进 `en` 字段，也不加 HTML。
-5. 不把 `personal-use` 的书上传、分享或推荐给别人。
+5. 不把 `personal-use` 的书上传、分享或推荐给别人；分享只走 `share`，它会拒绝 `personal-use`。
 
 ## 完成汇报
 
