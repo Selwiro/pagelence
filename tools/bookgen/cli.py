@@ -81,7 +81,25 @@ def _license_from_args(args) -> dict:
 
 
 def cmd_init(args) -> int:
-    raw = _read_source(args)
+    chapters = None
+    epub_meta: dict = {}
+    input_sha = None
+    source_path = Path(args.source_file).expanduser() if args.source_file else None
+    if source_path and source_path.suffix.lower() == ".epub":
+        from .epub import extract_chapters
+
+        chapters, epub_meta = extract_chapters(source_path)
+        raw = ""
+        input_sha = sha256_of(source_path.read_bytes())
+        input_name = str(source_path)
+        title_en = args.title_en or epub_meta.get("title") or "Untitled"
+        author = epub_meta.get("author") if args.author == "Unknown" else args.author
+    else:
+        raw = _read_source(args)
+        input_name = args.source_file or ("pasted text" if args.text is not None else "stdin")
+        title_en = args.title_en or "Untitled"
+        author = args.author or "Unknown"
+
     licenses = _license_from_args(args)
     source = {
         "publisher": args.source_publisher or "用户自备文本",
@@ -92,9 +110,9 @@ def cmd_init(args) -> int:
     result = create_project(
         args.project,
         raw,
-        title_en=args.title_en or "Untitled",
+        title_en=title_en,
         title_zh=args.title_zh or "",
-        author=args.author or "Unknown",
+        author=author or "Unknown",
         creator=args.creator or "Pagelence user",
         level=args.level,
         licenses=licenses,
@@ -103,8 +121,10 @@ def cmd_init(args) -> int:
         source=source,
         description_zh=args.description_zh or "",
         description_en=args.description_en or "",
-        input_name=args.source_file or ("pasted text" if args.text is not None else "stdin"),
+        input_name=input_name,
         book_id=args.book_id or "",
+        chapters=chapters,
+        input_sha256=input_sha,
         force=args.force,
     )
     result["next"] = "bookgen next"
@@ -362,6 +382,31 @@ def cmd_doctor(args) -> int:
     return 0
 
 
+def cmd_lookup(args) -> int:
+    from .lookup import search_metadata, search_public_domain
+
+    if args.metadata:
+        results = search_metadata(args.query)
+        _print({"ok": True, "source": "openlibrary", "results": results}, True)
+        return 0
+    results = search_public_domain(args.query)
+    _print({
+        "ok": True,
+        "source": "gutenberg",
+        "results": results,
+        "message": "只有公版书能直接取正文；非公版请让用户提供文本或授权。",
+    }, True)
+    return 0
+
+
+def cmd_fetch(args) -> int:
+    from .lookup import fetch_public_domain
+
+    result = fetch_public_domain(args.gutenberg_id, args.out)
+    _print({"ok": True, **result}, True)
+    return 0
+
+
 def cmd_portable(args) -> int:
     from .portable import build_portable
 
@@ -458,6 +503,16 @@ def build_parser() -> argparse.ArgumentParser:
     project_arg(doctor)
     doctor.set_defaults(func=cmd_doctor)
 
+    lookup = sub.add_parser("lookup", help="search public-domain titles")
+    lookup.add_argument("query")
+    lookup.add_argument("--metadata", action="store_true", help="search OpenLibrary metadata instead")
+    lookup.set_defaults(func=cmd_lookup)
+
+    fetch = sub.add_parser("fetch", help="download a Gutenberg text into input/")
+    fetch.add_argument("gutenberg_id", type=int)
+    fetch.add_argument("--out", default="input/book.txt")
+    fetch.set_defaults(func=cmd_fetch)
+
     portable = sub.add_parser("portable", help="build a self-contained kit zip")
     portable.add_argument("--out", default="dist/bookgen-kit.zip")
     portable.set_defaults(func=cmd_portable)
@@ -477,7 +532,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except (ValueError, KeyError, OSError) as error:
+    except (ValueError, KeyError, OSError, RuntimeError) as error:
         _print({"ok": False, "error": str(error)}, True)
         return 1
 

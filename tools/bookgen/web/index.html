@@ -76,6 +76,16 @@
           <button id="createBook" class="primary">创建工程</button>
         </div>
       </div>
+
+      <div class="card">
+        <h2>只有书名？先查公版</h2>
+        <p class="muted">只查 Project Gutenberg（美国公版）。非公版不会下载正文，只提示自备文本。</p>
+        <div class="row">
+          <label>书名或作者 <input id="lookupQuery" placeholder="Alice in Wonderland"></label>
+          <button id="lookupButton" class="ghost">查公版</button>
+        </div>
+        <div id="lookupResults"></div>
+      </div>
     </section>
 
     <section id="tab-structure" class="tab">

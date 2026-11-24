@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import sys
 import tempfile
@@ -9,6 +11,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[2]
@@ -114,6 +117,46 @@ class WebUITest(unittest.TestCase):
         self.assertEqual(json.loads(body), {"baseUrl": "https://example.invalid/v1", "model": "test-model", "hasKey": True})
         mode = oct(self.config_path.stat().st_mode & 0o777)
         self.assertEqual(mode, "0o600")
+
+    def test_06_epub_upload(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("mimetype", "application/epub+zip")
+            archive.writestr("META-INF/container.xml", """<?xml version="1.0"?>
+<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>
+<rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+</rootfiles></container>""")
+            archive.writestr("OEBPS/content.opf", """<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:title>Epub Book</dc:title><dc:creator>Epub Author</dc:creator><dc:language>en</dc:language></metadata>
+<manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="c1"/></spine></package>""")
+            archive.writestr("OEBPS/c1.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body>
+<h1>One</h1><p>The harbour was dark. Mira carried a lamp.</p><p>She wrote down the time.</p></body></html>""")
+        encoded = "data:application/epub+zip;base64," + base64.b64encode(buffer.getvalue()).decode()
+        status, body = self.request("/api/init", "POST", {
+            "project": "epubbook", "epubBase64": encoded,
+            "titleEn": "", "titleZh": "电子书", "author": "Unknown", "creator": "Tester",
+            "level": "A2", "category": "other", "licenseType": "personal-use",
+            "licenseNote": "自备文本，仅限个人使用。",
+        })
+        self.assertEqual(status, 200, body)
+        self.assertGreaterEqual(json.loads(body)["units"], 1)
+        meta = json.loads((Path(self.tmp.name) / "books" / "epubbook" / "meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["title"]["en"], "Epub Book")
+        self.assertEqual(meta["author"], "Epub Author")
+
+    def test_07_lookup_route(self):
+        from bookgen import lookup
+
+        original = lookup.search_public_domain
+        lookup.search_public_domain = lambda query: [{"id": 11, "title": "Alice", "authors": ["Carroll"], "license": {"type": "public-domain"}}]
+        try:
+            status, body = self.request("/api/lookup?q=alice")
+        finally:
+            lookup.search_public_domain = original
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["results"][0]["id"], 11)
 
     def test_05_generate_and_pack(self):
         original = webui.chat_json

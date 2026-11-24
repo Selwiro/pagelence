@@ -28,14 +28,20 @@ def create_project(
     description_en: str = "",
     input_name: str = "pasted text",
     book_id: str = "",
+    chapters: list[dict] | None = None,
+    input_sha256: str | None = None,
     force: bool = False,
 ) -> dict:
     project = Project(root)
     if project.meta_path.exists() and not force:
         raise ValueError(f"{project.root} already has meta.json; use --force or another directory")
 
-    cleaned = prepare(raw_text)
-    chapters = detect_chapters(cleaned)
+    if chapters is None:
+        cleaned = prepare(raw_text)
+        chapters = detect_chapters(cleaned)
+        source_hash = sha256_of(cleaned.encode("utf-8"))
+    else:
+        source_hash = input_sha256 or sha256_of(raw_text.encode("utf-8"))
     title_en = (title_en or "").strip() or "Untitled"
     title_zh = (title_zh or "").strip() or title_en
     target = level_target(level, target_words)
@@ -45,7 +51,7 @@ def create_project(
     project.save_chapters(chapters)
     project.save_provenance({
         "input": input_name,
-        "sha256": sha256_of(cleaned.encode("utf-8")),
+        "sha256": source_hash,
         "chaptersSha256": sha256_of(project.chapters_path.read_bytes()),
         "preparedAt": today(),
         "license": licenses["source"],

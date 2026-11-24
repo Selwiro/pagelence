@@ -35,6 +35,18 @@ Agent 会读 [AGENTS.md](AGENTS.md)，自己跑命令、自己写草稿、自己
 ./bookgen next books/harbour --json     # 循环，直到 action=done
 ```
 
+只有书名时，先查公版（Gutendex）：
+
+```sh
+./bookgen lookup "Alice in Wonderland"      # 只返回英文纯文本的公版候选
+./bookgen fetch 11 --out input/alice.txt    # 下载并记录来源、sha256
+./bookgen init books/alice --from input/alice.txt --title-en "Alice's Adventures in Wonderland" \
+  --author "Lewis Carroll" --creator "你" --level B1 \
+  --license-type public-domain --public-domain US
+```
+
+EPUB 直接进：`./bookgen init books/harbour --from input/book.epub ...`。只取文字，图片与样式不进包。
+
 只想先要一个能读的包：
 
 ```sh

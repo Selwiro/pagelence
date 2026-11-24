@@ -6,6 +6,7 @@ const state = {
   structure: null,
   sheet: null,
   jobTimer: null,
+  epubBase64: null,
   levels: {},
   categories: {},
 };
@@ -129,17 +130,24 @@ $('initFile').addEventListener('change', async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
   if (file.name.toLowerCase().endsWith('.epub')) {
-    toast('EPUB 请用命令行 / Agent 的 init --from，或先转成 txt', true);
-    event.target.value = '';
+    const reader = new FileReader();
+    reader.onload = () => {
+      state.epubBase64 = reader.result;
+      $('initText').value = '';
+      toast('EPUB 已载入，创建时会解析章节与段落');
+    };
+    reader.readAsDataURL(file);
+    if (!$('initTitleEn').value) $('initTitleEn').value = file.name.replace(/\.epub$/i, '').replace(/[-_]+/g, ' ');
     return;
   }
+  state.epubBase64 = null;
   $('initText').value = await file.text();
   if (!$('initTitleEn').value) $('initTitleEn').value = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
 });
 
 $('createBook').addEventListener('click', async () => {
   const text = $('initText').value.trim();
-  if (!text) { toast('先粘贴或选择文本', true); return; }
+  if (!text && !state.epubBase64) { toast('先粘贴文本或选择 EPUB', true); return; }
   const titleEn = $('initTitleEn').value.trim() || 'Untitled';
   const name = $('initName').value.trim() || slug(titleEn);
   try {
@@ -148,6 +156,7 @@ $('createBook').addEventListener('click', async () => {
       body: {
         project: name,
         text,
+        epubBase64: state.epubBase64,
         titleEn,
         titleZh: $('initTitleZh').value.trim(),
         author: $('initAuthor').value.trim() || 'Unknown',
@@ -161,12 +170,63 @@ $('createBook').addEventListener('click', async () => {
       },
     });
     state.project = name;
+    state.epubBase64 = null;
     await refreshProjects();
     await loadStructure();
     toast(`已建工程：${result.units} 个单元，${result.words} 词`);
     document.querySelector('#tabs button[data-tab="structure"]').click();
   } catch (error) {
     toast(error.message, true);
+  }
+});
+
+/* ---------- public-domain lookup ---------- */
+
+$('lookupButton').addEventListener('click', lookupBooks);
+
+async function lookupBooks() {
+  const query = $('lookupQuery').value.trim();
+  if (!query) { toast('输入书名或作者', true); return; }
+  $('lookupResults').textContent = '查询中…';
+  try {
+    const data = await api(`/api/lookup?q=${encodeURIComponent(query)}`);
+    if (!data.results.length) {
+      $('lookupResults').innerHTML = '<div class="notice warn">公版库里没有匹配项。请提供自己的文本，或换一个书名。</div>';
+      return;
+    }
+    $('lookupResults').innerHTML = data.results.map((book) => `
+      <div class="row between lookup-item">
+        <div>
+          <strong>${esc(book.title)}</strong>
+          <div class="muted">${esc((book.authors || []).join(', ') || '佚名')} · Gutenberg #${esc(book.id)}</div>
+        </div>
+        <button class="ghost fetch-btn" data-id="${esc(book.id)}" data-title="${esc(book.title)}">下载正文</button>
+      </div>`).join('');
+  } catch (error) {
+    $('lookupResults').innerHTML = `<div class="notice warn">${esc(error.message)}</div>`;
+  }
+}
+
+$('lookupResults').addEventListener('click', async (event) => {
+  const button = event.target.closest('.fetch-btn');
+  if (!button) return;
+  button.disabled = true;
+  button.textContent = '下载中…';
+  try {
+    const data = await api('/api/fetch', { method: 'POST', body: { gutenbergId: Number(button.dataset.id) } });
+    $('initText').value = data.text;
+    state.epubBase64 = null;
+    if (!$('initTitleEn').value) $('initTitleEn').value = data.title || '';
+    if (!$('initAuthor').value) $('initAuthor').value = (data.authors || []).join(', ');
+    $('initLicense').value = 'public-domain';
+    $('initPublicDomain').value = 'US';
+    $('initLicenseNote').value = data.license.note;
+    syncLicenseForm();
+    toast(`已填入 ${data.title}（${Math.round(data.sizeBytes / 1024)} KB）`);
+  } catch (error) {
+    toast(error.message, true);
+    button.disabled = false;
+    button.textContent = '下载正文';
   }
 });
 

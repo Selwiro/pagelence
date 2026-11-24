@@ -10,8 +10,10 @@ HTML/CSS/JS, in line with the rest of the project.
 
 from __future__ import annotations
 
+import base64
 import json
 import secrets
+import tempfile
 import threading
 import time
 import webbrowser
@@ -26,6 +28,7 @@ from .draft import GrammarLibrary, apply_drafts, load_grammar, unit_gaps, valida
 from .levels import UNIT_TARGET_WORDS
 from .llm import ProviderError, chat_json
 from .packager import pack as pack_package
+from .paths import sha256_of
 from .project import CATEGORIES, Project
 from .refs import Dictionary
 from .worksheet import make_worksheet
@@ -294,7 +297,7 @@ def make_handler(app: BookgenApp):
         def _guard(self, fn):
             try:
                 return fn()
-            except (ValueError, KeyError, OSError) as error:
+            except (ValueError, KeyError, OSError, RuntimeError) as error:
                 self._error(str(error), 400)
             except Exception as error:  # pragma: no cover - last resort
                 self._error(f"内部错误：{error}", 500)
@@ -426,6 +429,12 @@ def make_handler(app: BookgenApp):
                 sheet.pop("prompt", None)
                 self._json(sheet)
                 return
+            if path == "/api/lookup":
+                from .lookup import search_public_domain
+
+                query = query.get("q", "")
+                self._json({"ok": True, "results": search_public_domain(query)})
+                return
             if path == "/api/download":
                 project = app.workspace.get(query.get("project", ""))
                 meta = project.load_meta()
@@ -452,18 +461,44 @@ def make_handler(app: BookgenApp):
                 self._json({"ok": True, "config": config.public()})
                 return
             if path == "/api/init":
+                text = str(payload.get("text") or "")
+                chapters = None
+                input_sha = None
+                input_name = "pasted text"
+                title_en = str(payload.get("titleEn") or "")
+                author = str(payload.get("author") or "Unknown")
+                epub = str(payload.get("epubBase64") or "")
+                if epub:
+                    from .epub import extract_chapters
+
+                    data = base64.b64decode(epub.split(",", 1)[-1])
+                    with tempfile.NamedTemporaryFile(suffix=".epub", delete=False) as handle:
+                        handle.write(data)
+                        temp_path = Path(handle.name)
+                    try:
+                        chapters, epub_meta = extract_chapters(temp_path)
+                    finally:
+                        temp_path.unlink(missing_ok=True)
+                    input_sha = sha256_of(data)
+                    input_name = "epub upload"
+                    title_en = title_en or epub_meta.get("title") or ""
+                    author = epub_meta.get("author") if author == "Unknown" else author
+                if not text and chapters is None:
+                    raise ValueError("请粘贴文本或选择 EPUB")
                 result = create_project(
                     app.workspace.create_path(str(payload.get("project") or "book")),
-                    str(payload.get("text") or ""),
-                    title_en=str(payload.get("titleEn") or ""),
+                    text,
+                    title_en=title_en,
                     title_zh=str(payload.get("titleZh") or ""),
-                    author=str(payload.get("author") or "Unknown"),
+                    author=author or "Unknown",
                     creator=str(payload.get("creator") or "Pagelence user"),
                     level=str(payload.get("level") or "B1"),
                     licenses=_licenses(payload),
                     category=str(payload.get("category") or "other"),
                     source={"publisher": "用户自备文本", "note": "由 bookgen WebUI 创建。"},
-                    input_name="pasted text",
+                    input_name=input_name,
+                    chapters=chapters,
+                    input_sha256=input_sha,
                 )
                 self._json(result)
                 return
@@ -500,6 +535,15 @@ def make_handler(app: BookgenApp):
                     "warnings": warnings,
                     "gaps": unit_gaps(unit, result, grammar),
                 })
+                return
+            if path == "/api/fetch":
+                from .lookup import fetch_public_domain
+
+                with tempfile.TemporaryDirectory() as folder:
+                    target = Path(folder) / "book.txt"
+                    result = fetch_public_domain(int(payload.get("gutenbergId")), target)
+                    result["text"] = target.read_text(encoding="utf-8", errors="replace")
+                self._json({"ok": True, **result})
                 return
             if path == "/api/apply":
                 project = app.workspace.get(str(payload.get("project") or ""))
