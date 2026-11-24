@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pagelence.app/schemas/draft.json",
+  "title": "bookgen unit draft",
+  "description": "One unit of learning content. Sentences are addressed by their 1-based position inside the unit, never by text. Every field except unitId is optional so an agent can fill one gap at a time; `apply` still checks each present field.",
+  "type": "object",
+  "required": ["unitId"],
+  "additionalProperties": false,
+  "properties": {
+    "unitId": { "type": "string", "pattern": "^chapter-[0-9]{2}-u[0-9]{2}$" },
+    "title": { "$ref": "#/$defs/localised" },
+    "introduction": { "$ref": "#/$defs/localised" },
+    "sentences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["i", "zh"],
+        "additionalProperties": false,
+        "properties": {
+          "i": { "type": "integer", "minimum": 1 },
+          "zh": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "hints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "target", "zh"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "enum": ["word", "phrase", "sentence"] },
+          "target": { "type": "string", "minLength": 1 },
+          "sentence": { "type": "integer", "minimum": 1 },
+          "zh": { "type": "string", "minLength": 1 },
+          "en": { "type": "string" },
+          "lemma": { "type": "string" },
+          "ipa": { "type": "string" },
+          "pos": { "type": "string" },
+          "example": { "type": "string" },
+          "context": {
+            "type": "object",
+            "required": ["zh"],
+            "additionalProperties": false,
+            "properties": {
+              "zh": { "type": "string", "minLength": 1 },
+              "en": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "quiz": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["question", "options", "answer", "feedback"],
+        "additionalProperties": false,
+        "properties": {
+          "question": { "type": "string", "minLength": 1 },
+          "options": {
+            "type": "array",
+            "minItems": 2,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "answer": { "type": "integer", "minimum": 0 },
+          "sentence": { "type": "integer", "minimum": 1 },
+          "feedback": {
+            "type": "object",
+            "required": ["zh"],
+            "additionalProperties": false,
+            "properties": {
+              "zh": { "type": "string", "minLength": 1 },
+              "en": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "grammar": {
+      "type": "object",
+      "required": ["excerpt", "focus"],
+      "additionalProperties": false,
+      "properties": {
+        "excerpt": { "type": "string", "minLength": 1 },
+        "pointIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string" }
+        },
+        "explain": { "type": "string" },
+        "form": { "type": "string" },
+        "focus": { "type": "string", "minLength": 1 },
+        "topic": { "type": "string" },
+        "type": { "enum": ["new", "review"] }
+      }
+    }
+  },
+  "$defs": {
+    "localised": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": { "type": "string", "minLength": 1 },
+        "en": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

@@ -250,6 +250,13 @@ GitHub Releases，两者都走系统浏览器，不在应用内发网络请求�
 
 内容生产（M1）是首版发布的最长路径；工程侧不代写内容。
 
+**自制书籍包**：`tools/bookgen/` 是不依赖第三方库的制书内核，把任意英文纯文本做成
+包格式 2 的 `.pagelence`，内置书与自制书走同一条导入通道。它用 `next`/`apply` 状态机
+同时服务两种入口——有 API 的人用 WebUI（M2），有 DSH / Codex 等套餐的人把文件夹交给
+GUI Agent，一句话做完一本。来源许可支持 `public-domain`、`permission`、`original` 与
+`personal-use`（自备自用、不可分发）。用法见 [`tools/bookgen/README.md`](tools/bookgen/README.md)，
+契约见 [`management/bookgen-design.md`](../management/bookgen-design.md)。
+
 ## 下载
 
 - 官网：<https://selwiro.github.io/pagelence/>

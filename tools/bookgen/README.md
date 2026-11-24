@@ -1,0 +1,80 @@
+# bookgen · 把文本做成 Pagelence 书籍包
+
+给任何有英文文本的人一个不用写代码的制书入口：文本进，`.pagelence` 出。
+有模型的人再让它生成句译、导读、测验与语法。产出是包格式 2、内容格式 3，
+与内置书走同一条导入通道。
+
+当前是 **M1**：纯文本 → 可读包 / 完整包，命令行内核已可用；WebUI 与书名检索在 M2/M3。
+
+## 一分钟上手
+
+把书放进 `input/`，然后把它当工作区交给 GUI Agent（DSH、Codex、Cursor、Claude Code），
+说：
+
+> 把 input/ 里的书做成 B1 书籍包，署我的名字。
+
+Agent 会读 [AGENTS.md](AGENTS.md)，自己跑命令、自己写草稿、自己校验。用户只需要回答
+三个问题：等级、正文权利、署名。
+
+不想用 Agent 也可以自己敲：
+
+```sh
+./bookgen init books/harbour --from input/harbour.txt \
+  --title-en "The Harbour Light" --title-zh "港灯" \
+  --author "..." --creator "..." --level B1 \
+  --license-type personal-use --license-note "自备文本，仅限个人使用。"
+
+./bookgen next books/harbour --json     # action=generate_unit 时，用返回的 prompt 生成 JSON
+./bookgen apply books/harbour           # 写入草稿并校验
+./bookgen next books/harbour --json     # 循环，直到 action=done
+```
+
+只想先要一个能读的包：
+
+```sh
+./bookgen next books/harbour --mode readable
+```
+
+## 产物
+
+```
+books/harbour/
+├── meta.json              书目、等级、冻结的单元边界、两份许可
+├── source/                正文与来源哈希（只读）
+├── overlays/              已合并的单元内容
+├── drafts/                Agent 写的草稿；apply 后归档到 drafts/applied/
+├── reports/gap.json       每个单元还缺什么
+├── book.json              内容格式 3
+├── manifest.json          包格式 2
+└── dist/<bookId>.pagelence
+```
+
+## 许可四类
+
+| 类型 | 谁用 | 分发 |
+| --- | --- | --- |
+| `public-domain` | 公版书，需写地区 | 可分享 |
+| `permission` | 用户取得授权，需写授权方与范围 | 按授权范围 |
+| `original` | 用户原创 | 可分享 |
+| `personal-use` | 自备文本、只给自己看 | **不可分发** |
+
+`personal-use` 的包会在 `LICENSE-SOURCE.txt` 里写明「仅限个人使用」，打包器不提供分享入口。
+
+## 校验
+
+```sh
+./bookgen validate books/harbour --json   # 重建并跑同一套结构校验
+./bookgen gaps books/harbour --json       # 还差哪些内容
+python3 -m unittest discover -s tests     # 工具自身的测试
+```
+
+## 边界（M1）
+
+- 只吃英文纯文本 / Markdown / 粘贴；EPUB、PDF、HTML 在 M4。
+- 只支持英文正文（`language: en`），与 App 一致。
+- 单元边界只在自然段处切；段落不拆、不跨章。
+- 句子切分复用 `tools/lib/content.py:split_sentences`，不另写实现。
+- 不判定侵权，只记录声明并限制分发出口。
+
+设计与契约见 [bookgen 设计](../../../management/bookgen-design.md)；包字段见
+[书籍包内容规范](../../../management/book-package-spec.md)。

@@ -1,0 +1,91 @@
+# bookgen · 给书籍包制作 Agent 的说明
+
+你把用户提供的英文文本，做成一个能在 Pagelence 里读的 `.pagelence` 书籍包。
+用户全程只说一句话；命令由你执行，路径由你找。
+
+## 开工前只问三件事
+
+1. **等级**：A1 / A2 / B1 / B2 / C1 / C2（默认 B1，但必须让用户确认）。
+2. **正文权利**：`public-domain` / `permission` / `original` / `personal-use`。
+   - 公版要问公版地区（如 `CN,US`）；
+   - `permission` 要问授权方与范围；
+   - `personal-use` 是「用户自备文本、只给自己看」，提醒不可分享。
+3. **制作者署名**：写用户的名字或昵称，不要写 Pagelence。
+
+书名、作者先从文本首行、文件名或元数据里取；取不到再问用户。文本优先从 `input/` 里找；
+没有就问用户要文件或粘贴内容。只有书名、没有文本时，见下面「只有书名」。
+
+## 循环（不要跳步）
+
+在工具文件夹里运行 `./bookgen ...`（Windows 用 `python .`）。每步加 `--json`，
+读返回值再决定下一步。一本书一个工程目录，放在 `books/<book-id>/`，**不要**把 `meta.json`
+建在工具目录根部。
+
+1. 没有 `meta.json`：`init`（见下）。
+2. `next --json`。
+3. 按返回的 `action` 做事：
+   - `generate_unit`：把返回的 `prompt` 当作你的任务，生成**一个 JSON 对象**，写到
+     `drafts/<unitId>.json`，然后运行 `apply`。
+   - `apply`：直接运行 `apply`（`drafts/` 里已有草稿）。
+   - `review`：把 `issues` 用一两句话告诉用户，等确认后加 `--min-status readable` 重跑。
+   - `done`：按「完成汇报」回复，停止。
+   - `error`：把 `error` 原样转告用户，不要自己改结构或删文件。
+   - `intake`：把 `questions` 里的三问拿去问用户，补齐后运行 `init`。
+4. `apply` 报错时，只改错误码指向的字段，再 `apply`；不要删掉已通过的内容。
+5. 重复 2–4，直到 `done`。一次只处理一个单元，不要把整本书读进上下文。
+
+## 命令
+
+```sh
+./bookgen init books/harbour --from input/book.txt \
+  --title-en "..." --title-zh "..." --author "..." --creator "..." \
+  --level B1 --license-type personal-use --license-note "自备文本，仅限个人使用。" --json
+
+./bookgen next books/harbour --json
+./bookgen apply books/harbour
+./bookgen gaps books/harbour --json          # 还差什么
+./bookgen validate books/harbour --json      # 重建并校验
+./bookgen pack books/harbour --min-status complete --json
+```
+
+在 Pagelence 仓库里也可以从 `work/android/` 运行 `python3 tools/bookgen ...`，
+参数相同。
+
+## 生成一个单元时
+
+- 只输出 JSON，不要 Markdown、不要解释。
+- `sentences` 覆盖 `data.sentences` 的每一句，按 `i` 对应；**不合并、不拆分、不重排**。
+- `hints` 只写词典解释不了的：专名与译名、多词单位、本句语境义、文化所指。普通词不写；
+  0 条也可以。`target` 必须原样出现在指定句里。
+- 导读 2–3 句，先情境后钩子，**不剧透**；中文 40–90 字，英文 25–50 词。
+- 测验 2 题，考大意与因果，不考语法术语；答案位置错开；`feedback.zh` 说明依据。
+- 语法 `pointIds` **只能**从 `data.grammarCandidates` 里选；没有合适的就省略，并写
+  `explain` + `form`。`excerpt` 必须逐字取自本单元原文。
+- 不要改写 `source/`，不要手改 `overlays/`，不要改句子切分。
+
+## 五条禁令
+
+1. 不改 `source/chapters.json`（改了就重新 `init`）。
+2. 不自造语法 `pointId`。
+3. 不跳过缺口，不把空白单元说成完成。
+4. 不把中文写进 `en` 字段，也不加 HTML。
+5. 不把 `personal-use` 的书上传、分享或推荐给别人。
+
+## 完成汇报
+
+固定给这几项：包路径、等级、字数、单元数、完整度、缺口数、体积、sha256。
+再补一句许可提醒：`personal-use` 仅限本机，`permission` 按授权范围使用，
+`public-domain` 也要按地区分发。
+
+## 只有书名
+
+- 只查公版来源（Project Gutenberg / Gutendex、Wikisource、Faded Page、Standard Ebooks）；
+  找到后下载纯文本，按 `public-domain` 制作，记录来源 URL 与版本。
+- 非公版书名：不要下载正文。告诉用户「请提供文本或授权」；可以用 Google Books /
+  OpenLibrary 查作者、年份、简介，帮用户确认是哪一本。
+- 书名 + 用户文本：正文用用户的，书名/作者/简介可查元数据补全，**不要覆盖正文**。
+
+## 隐私
+
+`personal-use` 的书在交给云端 Agent 时，文本会发给该 Agent 的服务方。主动提醒用户；
+在意的话用本地模型或 WebUI（M2）。

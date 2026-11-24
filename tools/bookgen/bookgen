@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Run bookgen from any working directory: ./bookgen next ./book --json
+exec python3 "$(dirname "$0")/__main__.py" "$@"

@@ -45,7 +45,13 @@ SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REGION = re.compile(r"^[A-Z]{2}$")
 SPDX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+-]*$")
-SOURCE_LICENCE_TYPES = {"public-domain", "permission", "original"}
+#: `personal-use` means the user supplied the text for their own reading
+#: (format shifting, a copy they bought). It must never be redistributed, so
+#: `note` is required and `publicDomain` is forbidden. See book-package spec §三.
+SOURCE_LICENCE_TYPES = {"public-domain", "permission", "original", "personal-use"}
+#: Types that need a `note`: `permission` names the licensor and the scope,
+#: `personal-use` states the local-only declaration.
+SOURCE_NOTE_REQUIRED = {"permission", "personal-use"}
 CREATOR_SPECIAL_TYPES = {"custom", "all-rights-reserved"}
 
 META_REQUIRED = (
@@ -179,6 +185,10 @@ def licence_errors(licenses) -> list[str]:
                 for region in regions:
                     if not isinstance(region, str) or not REGION.fullmatch(region):
                         errors.append(f"licenses.source.publicDomain {region!r} must be ISO 3166-1 alpha-2")
+        if kind in SOURCE_NOTE_REQUIRED and not str(source.get("note") or "").strip():
+            errors.append(f"licenses.source.note is required for {kind}")
+        if kind == "personal-use" and "publicDomain" in source:
+            errors.append("licenses.source.publicDomain is not allowed for personal-use")
         for field in ("url", "text", "file"):
             if field in source and not str(source[field] or "").strip():
                 errors.append(f"licenses.source.{field} is present but empty")

@@ -1,0 +1,142 @@
+"""Deterministic `.pagelence` packaging (package format 2)."""
+
+from __future__ import annotations
+
+import copy
+import io
+import json
+import zipfile
+from pathlib import Path
+
+from .paths import sha256_of
+from .project import Project, today
+
+MAX_PACKAGE_BYTES = 8 * 1024 * 1024
+MAX_ENTRY_BYTES = 6 * 1024 * 1024
+MAX_ENTRIES = 8
+ENTRY_NAMES = {
+    "manifest.json",
+    "book.json",
+    "LICENSE-SOURCE.txt",
+    "LICENSE-CREATOR.txt",
+    "cover.jpg",
+}
+
+
+def license_texts(project: Project) -> dict[str, bytes]:
+    meta = project.load_meta()
+    source = meta["licenses"]["source"]
+    creator = meta["licenses"]["creator"]
+
+    source_lines = [
+        "Pagelence 书籍包 · 原书来源与权利声明",
+        "",
+        f"书名：{meta['title']['zh']} / {meta['title']['en']}",
+        f"作者：{meta['author']}",
+        f"类型：{source.get('type')}",
+    ]
+    if source.get("publicDomain"):
+        source_lines.append("公版地区：" + ", ".join(source["publicDomain"]))
+    if source.get("note"):
+        source_lines.append(f"说明：{source['note']}")
+    if source.get("url"):
+        source_lines.append(f"链接：{source['url']}")
+    if source.get("type") == "personal-use":
+        source_lines += [
+            "",
+            "本包仅限制作者本人阅读，请勿复制、分享、上传至任何书源或用于分发。",
+        ]
+    source_lines += ["", f"生成日期：{today()}", ""]
+
+    creator_lines = [
+        "Pagelence 书籍包 · 本版内容许可",
+        "",
+        f"制作者：{meta.get('creator')}",
+        f"类型：{creator.get('type')}",
+    ]
+    if creator.get("name"):
+        creator_lines.append(f"名称：{creator['name']}")
+    if creator.get("url"):
+        creator_lines.append(f"链接：{creator['url']}")
+    if creator.get("scope"):
+        creator_lines.append(f"范围：{creator['scope']}")
+    if creator.get("note"):
+        creator_lines.append(f"说明：{creator['note']}")
+    creator_lines += ["", f"生成日期：{today()}", ""]
+
+    return {
+        "LICENSE-SOURCE.txt": "\n".join(source_lines).encode("utf-8"),
+        "LICENSE-CREATOR.txt": "\n".join(creator_lines).encode("utf-8"),
+    }
+
+
+def manifest_with_files(project: Project, manifest: dict) -> dict:
+    """Point both licences at the files the package always carries."""
+    manifest = copy.deepcopy(manifest)
+    files = license_texts(project)
+    for key, name in (("source", "LICENSE-SOURCE.txt"), ("creator", "LICENSE-CREATOR.txt")):
+        licence = manifest["licenses"][key]
+        if not licence.get("text"):
+            licence["file"] = name
+    return manifest
+
+
+def _write_zip(entries: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for name in sorted(entries):
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, entries[name])
+    return buffer.getvalue()
+
+
+def check_entries(entries: dict[str, bytes]) -> list[str]:
+    errors = []
+    if len(entries) > MAX_ENTRIES:
+        errors.append(f"package has {len(entries)} entries, the limit is {MAX_ENTRIES}")
+    for name, data in entries.items():
+        if name not in ENTRY_NAMES:
+            errors.append(f"unexpected entry {name}")
+        if len(data) > MAX_ENTRY_BYTES:
+            errors.append(f"entry {name} is {len(data)} bytes, the limit is {MAX_ENTRY_BYTES}")
+    for required in ("manifest.json", "book.json"):
+        if required not in entries:
+            errors.append(f"missing {required}")
+    return errors
+
+
+def pack(project: Project, book: dict, manifest: dict) -> dict:
+    entries = {
+        "book.json": project.book_path.read_bytes(),
+    }
+    entries.update(license_texts(project))
+    manifest = manifest_with_files(project, manifest)
+    project.manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    entries["manifest.json"] = project.manifest_path.read_bytes()
+    errors = check_entries(entries)
+    if errors:
+        raise ValueError("; ".join(errors))
+    uncompressed = sum(len(data) for data in entries.values())
+    if uncompressed > 12 * 1024 * 1024:
+        raise ValueError(f"uncompressed package is {uncompressed} bytes, the limit is 12 MiB")
+
+    data = _write_zip(entries)
+    if len(data) > MAX_PACKAGE_BYTES:
+        raise ValueError(f"package is {len(data)} bytes, the limit is {MAX_PACKAGE_BYTES}")
+
+    project.dist_dir.mkdir(parents=True, exist_ok=True)
+    path = project.dist_dir / f"{book['id']}.pagelence"
+    path.write_bytes(data)
+    return {
+        "package": str(path),
+        "sha256": sha256_of(data),
+        "sizeBytes": len(data),
+        "entries": sorted(entries),
+    }
+
+
+def read_entries(path: Path) -> dict[str, bytes]:
+    with zipfile.ZipFile(path) as archive:
+        return {info.filename: archive.read(info) for info in archive.infolist()}

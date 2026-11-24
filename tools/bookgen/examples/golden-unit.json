@@ -1,0 +1,54 @@
+{
+  "unitId": "chapter-01-u01",
+  "title": {
+    "zh": "雨夜的敲门声",
+    "en": "A Knock in the Rain"
+  },
+  "introduction": {
+    "zh": "雨下了一整夜，门铃忽然响了两下。米拉放下杯子去开门，门外的人手里攥着一封信。他是谁，信里又写了什么？",
+    "en": "It has rained all night when the bell rings twice. Mira puts down her cup and opens the door. A stranger stands there with a letter in his hand. Who is he, and what does the letter say?"
+  },
+  "sentences": [
+    { "i": 1, "zh": "门铃响了两下。" },
+    { "i": 2, "zh": "米拉放下杯子，走到门口。" },
+    { "i": 3, "zh": "一个陌生人站在雨里，手里拿着一封信。" },
+    { "i": 4, "zh": "他问灯塔是不是还开着。" }
+  ],
+  "hints": [
+    {
+      "kind": "phrase",
+      "target": "rang twice",
+      "sentence": 1,
+      "zh": "响了两下。",
+      "en": "Sounded two times."
+    },
+    {
+      "kind": "word",
+      "target": "stranger",
+      "sentence": 3,
+      "zh": "陌生人。",
+      "en": "A person you do not know."
+    }
+  ],
+  "quiz": [
+    {
+      "question": "What did the bell do?",
+      "options": ["It rang twice.", "It fell silent.", "It broke."],
+      "answer": 0,
+      "sentence": 1,
+      "feedback": { "zh": "第一句说门铃响了两下。" }
+    },
+    {
+      "question": "What was the stranger holding?",
+      "options": ["A key.", "A letter.", "A cup."],
+      "answer": 1,
+      "sentence": 3,
+      "feedback": { "zh": "第三句说他手里拿着一封信。" }
+    }
+  ],
+  "grammar": {
+    "excerpt": "He asked whether the lighthouse was still open.",
+    "pointIds": ["cefrj-203"],
+    "focus": "看 asked 后面的 whether 从句：问句改成了陈述语序。"
+  }
+}

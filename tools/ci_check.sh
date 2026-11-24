@@ -49,6 +49,7 @@ else
 fi
 
 python3 tools/validate/validate_content.py
+python3 -m unittest discover -s tools/bookgen/tests
 
 # :presentation 必须保持 Android-free，M5 才能直接复用。
 if grep -rqE "^import (android|androidx)\." presentation/src/main/kotlin; then
