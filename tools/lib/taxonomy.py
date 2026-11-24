@@ -13,7 +13,9 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-CONTENT = Path(__file__).resolve().parents[2] / "content"
+from root import repository_root
+
+CONTENT = repository_root(__file__) / "content"
 TAXONOMY = CONTENT / "taxonomy.json"
 EXPECTED_IDS = ("literature", "knowledge", "guides", "other")
 

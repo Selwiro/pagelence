@@ -16,10 +16,11 @@ import json
 import re
 from pathlib import Path
 
+from root import repository_root
 from taxonomy import category_errors
 
 #: 仓库根目录。两种布局都成立：monorepo 里的 `work/android/`，或把本目录直接作为仓库根。
-ANDROID = Path(__file__).resolve().parents[2]
+ANDROID = repository_root(__file__)
 REPO = ANDROID
 assert (REPO / "content").is_dir(), f"unexpected repo root: {REPO}"
 CONTENT = ANDROID / "content"

@@ -66,6 +66,17 @@ books/harbour/
 
 `personal-use` 的包会在 `LICENSE-SOURCE.txt` 里写明「仅限个人使用」，打包器不提供分享入口。
 
+## 便携套件
+
+没有仓库、只想把一个文件夹发给别人或交给 Agent：
+
+```sh
+./bookgen portable --out dist/bookgen-kit.zip
+```
+
+解压后 `bookgen-kit/` 自带工具、`AGENTS.md`、语法库与核心词典（约 2.9 MB），
+`./bookgen doctor` 应报告 256 条语法与 38,292 条词典；`input/` 放书稿，`books/` 放工程。
+
 ## 校验
 
 ```sh

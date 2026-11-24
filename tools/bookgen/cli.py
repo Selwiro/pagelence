@@ -362,6 +362,13 @@ def cmd_doctor(args) -> int:
     return 0
 
 
+def cmd_portable(args) -> int:
+    from .portable import build_portable
+
+    _print(build_portable(Path(args.out)), True)
+    return 0
+
+
 def cmd_serve(args) -> int:
     from .webui import serve
 
@@ -450,6 +457,10 @@ def build_parser() -> argparse.ArgumentParser:
     doctor = sub.add_parser("doctor", help="check environment and data")
     project_arg(doctor)
     doctor.set_defaults(func=cmd_doctor)
+
+    portable = sub.add_parser("portable", help="build a self-contained kit zip")
+    portable.add_argument("--out", default="dist/bookgen-kit.zip")
+    portable.set_defaults(func=cmd_portable)
 
     serve = sub.add_parser("serve", help="local WebUI")
     serve.add_argument("workspace", nargs="?", default="books", help="directory holding book projects")

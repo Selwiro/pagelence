@@ -25,7 +25,7 @@ from content import (  # noqa: E402,F401
 
 #: Shared, read-only reference data shipped with the app repository. A portable
 #: kit drops the same files under `<kit>/data/`; both are accepted.
-DATA_DIRS = (ANDROID / "content", TOOLS / "bookgen" / "data")
+DATA_DIRS = (ANDROID / "content", TOOLS / "bookgen" / "data", TOOLS / "data", TOOLS.parent / "data")
 GRAMMAR_LIBRARY = "grammar/grammar-library.json"
 DICTIONARY = "third-party/dictionaries/ecdict.json"
 
