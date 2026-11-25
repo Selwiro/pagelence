@@ -111,6 +111,19 @@ books/harbour/
 python3 -m unittest discover -s tests     # 工具自身的测试
 ```
 
+## book.json 里出现 `***`
+
+导入时若报 `book.json: Unexpected JSON token ... had '***'`，说明 `book.json` 前面或后面
+混进了 Gutenberg 头尾文本，常见于把正文追加到了 JSON 或手改过文件。
+
+```sh
+./bookgen inspect-package bad.pagelence
+./bookgen repair-package bad.pagelence --out fixed.pagelence
+```
+
+`repair-package` 只在能识别出「合法 Book 对象 + Gutenberg 标记」时修复；修不了就回工程目录
+重新 `./bookgen build <project>` 再 `pack`。正常流程里 `book.json` 由工具生成，不要手写。
+
 ## 证书问题
 
 macOS 的 framework 版 Python 可能没有 CA 包，联网查书目会报

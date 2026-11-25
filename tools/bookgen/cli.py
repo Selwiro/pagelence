@@ -428,6 +428,22 @@ def cmd_share(args) -> int:
     return 0
 
 
+def cmd_inspect_package(args) -> int:
+    from .packager import inspect_package
+
+    result = inspect_package(args.package)
+    _print(result, True)
+    return 0 if result["ok"] else 1
+
+
+def cmd_repair_package(args) -> int:
+    from .packager import repair_package
+
+    result = repair_package(args.package, args.out)
+    _print(result, True)
+    return 0
+
+
 def cmd_info(args) -> int:
     from .assessment import assess_file
 
@@ -589,6 +605,15 @@ def build_parser() -> argparse.ArgumentParser:
     share.add_argument("--allow-permission", action="store_true")
     share.add_argument("--min-status", choices=("readable", "sample", "complete"), default="complete")
     share.set_defaults(func=cmd_share)
+
+    inspect = sub.add_parser("inspect-package", help="diagnose a .pagelence package")
+    inspect.add_argument("package")
+    inspect.set_defaults(func=cmd_inspect_package)
+
+    repair = sub.add_parser("repair-package", help="remove Gutenberg text appended to book.json")
+    repair.add_argument("package")
+    repair.add_argument("--out")
+    repair.set_defaults(func=cmd_repair_package)
 
     info = sub.add_parser("info", help="pre-flight facts for a local book file")
     info.add_argument("--from", dest="source_file", required=True)

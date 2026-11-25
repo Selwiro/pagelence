@@ -92,6 +92,127 @@ def write_zip(entries: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
+def parse_json_entry(name: str, data: bytes):
+    """Parse a package JSON entry and raise a readable error with context."""
+    import json as _json
+
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{name} 不是 UTF-8：{error}") from error
+    try:
+        value = _json.loads(text)
+    except _json.JSONDecodeError as error:
+        context = text[max(0, error.pos - 40):error.pos + 40].replace("\n", "\\n")
+        raise ValueError(
+            f"{name} 不是合法 JSON（offset {error.pos}）：{error.msg}；附近内容：{context!r}"
+        ) from error
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} 顶层必须是对象")
+    return value
+
+
+def inspect_package(path: Path | str) -> dict:
+    import zipfile
+
+    path = Path(path)
+    if not path.is_file():
+        raise ValueError(f"找不到包：{path}")
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        entries = {name: archive.read(name) for name in names}
+    report = {
+        "ok": True,
+        "package": str(path),
+        "sizeBytes": path.stat().st_size,
+        "entries": [{"name": name, "sizeBytes": len(data)} for name, data in entries.items()],
+        "json": {},
+        "errors": [],
+    }
+    for name in ("manifest.json", "book.json"):
+        if name not in entries:
+            report["errors"].append(f"缺少 {name}")
+            continue
+        try:
+            value = parse_json_entry(name, entries[name])
+            report["json"][name] = {
+                "schemaVersion": value.get("schemaVersion"),
+                "id": value.get("bookId") or value.get("id"),
+                "chapters": len(value.get("chapters") or []),
+            }
+        except ValueError as error:
+            report["ok"] = False
+            report["errors"].append(str(error))
+    if report["errors"]:
+        report["ok"] = False
+    return report
+
+
+def _looks_like_book(value) -> bool:
+    return (
+        isinstance(value, dict)
+        and value.get("schemaVersion") == 3
+        and isinstance(value.get("id"), str)
+        and isinstance(value.get("chapters"), list)
+    )
+
+
+def repair_package(path: Path | str, out: Path | str | None = None) -> dict:
+    """Repair a book.json surrounded by Gutenberg header/footer text."""
+    import json as _json
+    import re
+    import zipfile
+
+    path = Path(path)
+    with zipfile.ZipFile(path) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    if "book.json" not in entries:
+        raise ValueError("包里没有 book.json")
+    if "manifest.json" not in entries:
+        raise ValueError("包里没有 manifest.json")
+    parse_json_entry("manifest.json", entries["manifest.json"])
+
+    text = entries["book.json"].decode("utf-8", "replace")
+    decoder = _json.JSONDecoder()
+    starts = [0] + [match.start() for match in re.finditer(r"\{", text)]
+    value = None
+    prefix = suffix = ""
+    for start in starts:
+        try:
+            candidate, end = decoder.raw_decode(text[start:])
+        except _json.JSONDecodeError:
+            continue
+        if not _looks_like_book(candidate):
+            continue
+        before = text[:start]
+        after = text[start + end:]
+        if not before.strip() and not after.strip():
+            return {"ok": True, "repaired": False, "message": "book.json 已经是合法 JSON，不需要修复"}
+        markers = (before + after).upper()
+        if "***" in markers or "PROJECT GUTENBERG" in markers:
+            value, prefix, suffix = candidate, before, after
+            break
+    if value is None:
+        raise ValueError(
+            "book.json 里找不到「合法 Book 对象 + Gutenberg 标记」的结构；无法自动修复，请用 build/pack 重新生成"
+        )
+
+    fixed = _json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+    entries["book.json"] = fixed
+    data = write_zip(entries)
+    out = Path(out) if out else path.with_name(path.stem + "-fixed.pagelence")
+    out.write_bytes(data)
+    return {
+        "ok": True,
+        "repaired": True,
+        "package": str(out),
+        "sizeBytes": len(data),
+        "removedBytes": len(text.encode("utf-8")) - len(fixed),
+        "removedSnippet": (prefix + suffix).strip()[:120],
+        "sha256": sha256_of(data),
+    }
+
+
 def check_entries(entries: dict[str, bytes]) -> list[str]:
     errors = []
     if len(entries) > MAX_ENTRIES:
@@ -119,6 +240,8 @@ def pack(project: Project, book: dict, manifest: dict) -> dict:
     meta = project.load_meta()
     entries = package_entries(meta, project.book_path.read_bytes(), manifest)
     project.manifest_path.write_bytes(entries["manifest.json"])
+    parse_json_entry("book.json", entries["book.json"])
+    parse_json_entry("manifest.json", entries["manifest.json"])
     errors = check_entries(entries)
     if errors:
         raise ValueError("; ".join(errors))

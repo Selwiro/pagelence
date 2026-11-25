@@ -92,13 +92,16 @@ Lexile、ATOS、出版社分级标注与美国年级，逐个信号列出结果�
   `explain` + `form`。`excerpt` 必须逐字取自本单元原文。
 - 不要改写 `source/`，不要手改 `overlays/`，不要改句子切分。
 
-## 五条禁令
+## 六条禁令
 
 1. 不改 `source/chapters.json`（改了就重新 `init`）。
 2. 不自造语法 `pointId`。
 3. 不跳过缺口，不把空白单元说成完成。
 4. 不把中文写进 `en` 字段，也不加 HTML。
 5. 不把 `personal-use` 的书上传、分享或推荐给别人；分享只走 `share`，它会拒绝 `personal-use`。
+6. 不手写或追加 `book.json` / `manifest.json`；它们只由 `build` / `pack` 生成。
+   包报 `book.json: ... had '***'` 时，用 `./bookgen inspect-package` 诊断、
+   `./bookgen repair-package` 修，或回到工程目录重新 `build`/`pack`。
 
 ## 完成汇报
 
