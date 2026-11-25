@@ -70,8 +70,8 @@ async function bootstrap() {
   $('wizCategory').innerHTML = Object.entries(data.categories)
     .map(([id, item]) => `<option value="${id}"${id === 'other' ? ' selected' : ''}>${esc(item.zh)}</option>`)
     .join('');
-  $('wizLevel').innerHTML = Object.entries(data.levels)
-    .map(([level, words]) => `<option value="${level}"${level === 'B1' ? ' selected' : ''}>${level} · 约 ${words} 词/单元</option>`)
+  $('wizLevel').innerHTML = '<option value="">请选择，或点自动评估</option>' + Object.entries(data.levels)
+    .map(([level, words]) => `<option value="${level}">${level} · 约 ${words} 词/单元</option>`)
     .join('');
 
   $('cfgBaseUrl').value = data.config.baseUrl;
@@ -116,7 +116,7 @@ const wiz = {
   category: 'other',
   creator: '',
   creatorLicense: 'CC-BY-SA-4.0',
-  level: 'B1',
+  level: '',
 };
 
 const KIND_LABELS = {
@@ -149,7 +149,7 @@ function wizSetKind(kind) {
   wiz.descZh = '';
   wiz.descEn = '';
   wiz.category = kind === 'nonpublication' ? 'other' : 'literature';
-  wiz.level = 'B1';
+  wiz.level = '';
   wiz.creatorLicense = 'CC-BY-SA-4.0';
 
   $('wizKindBadge').textContent = KIND_LABELS[kind];
@@ -248,7 +248,7 @@ function configureRights() {
   select.innerHTML = options.map(([value, label]) => `<option value="${value}">${esc(label)}</option>`).join('');
   select.value = wiz.kind === 'publication' ? 'personal-use' : 'original';
   updateSourceRights();
-  $('wizLevel').value = wiz.level || 'B1';
+  $('wizLevel').value = wiz.level || '';
   $('wizLevelNote').textContent = '';
   showWizard('rights');
 }
@@ -298,7 +298,7 @@ function renderSummary() {
     `作者：${wiz.author || '（未填）'}`,
     `制作者：${creator}`,
     `分类：${$('wizCategory').selectedOptions[0]?.textContent || wiz.category}`,
-    `等级：${$('wizLevel').value}`,
+    `等级：${$('wizLevel').value || '（未选）'}`,
     `原书权利：${sourceType}${$('wizSourceNote').value.trim() ? ' · ' + $('wizSourceNote').value.trim() : ''}`,
     `书籍包许可：${creatorLicense}`,
     `正文：${wiz.text ? wiz.text.length + ' 字符' : 'EPUB 文件'}`,
@@ -315,6 +315,7 @@ async function createFromWizard() {
   wiz.creator = $('wizCreator').value.trim();
   wiz.creatorLicense = $('wizCreatorLicense').value;
   wiz.level = $('wizLevel').value;
+  if (!wiz.level) { toast('请选择等级，或点「自动评估并推荐」', true); return; }
   wiz.titleEn = $('wizTitleEn').value.trim();
   wiz.titleZh = $('wizTitleZh').value.trim();
   wiz.author = $('wizAuthor').value.trim() || 'Unknown';
@@ -435,6 +436,7 @@ $('wizSourceType').addEventListener('change', updateSourceRights);
 $('wizRightsNext').addEventListener('click', () => {
   wiz.creator = $('wizCreator').value.trim();
   wiz.level = $('wizLevel').value;
+  if (!wiz.level) { toast('请选择等级，或点「自动评估并推荐」', true); return; }
   showWizard('finish');
 });
 

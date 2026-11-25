@@ -428,6 +428,23 @@ def cmd_share(args) -> int:
     return 0
 
 
+def cmd_info(args) -> int:
+    from .assessment import assess_file
+
+    regions = [region.strip().upper() for region in args.region.split(",") if region.strip()]
+    result = assess_file(
+        args.source_file,
+        title=args.title or "",
+        author=args.author or "",
+        author_death=args.author_death,
+        published=args.published,
+        regions=regions,
+        lexile=args.lexile,
+    )
+    _print(result, True)
+    return 0
+
+
 def cmd_lookup(args) -> int:
     from .lookup import search_metadata, search_public_domain
 
@@ -490,7 +507,7 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--title-en")
     init.add_argument("--author", default="Unknown")
     init.add_argument("--creator", default="Pagelence user")
-    init.add_argument("--level", default="B1", choices=sorted(CEFR_LEVELS))
+    init.add_argument("--level", required=True, choices=sorted(CEFR_LEVELS))
     init.add_argument("--target-words", type=int)
     init.add_argument("--license-type", required=True, choices=LICENSE_TYPES)
     init.add_argument("--license-note")
@@ -569,6 +586,17 @@ def build_parser() -> argparse.ArgumentParser:
     share.add_argument("--allow-permission", action="store_true")
     share.add_argument("--min-status", choices=("readable", "sample", "complete"), default="complete")
     share.set_defaults(func=cmd_share)
+
+    info = sub.add_parser("info", help="pre-flight facts for a local book file")
+    info.add_argument("--from", dest="source_file", required=True)
+    info.add_argument("--title")
+    info.add_argument("--author")
+    info.add_argument("--author-death", type=int)
+    info.add_argument("--published", type=int)
+    info.add_argument("--region", default="CN,US")
+    info.add_argument("--lexile", type=int)
+    info.add_argument("--json", action="store_true")
+    info.set_defaults(func=cmd_info)
 
     lookup = sub.add_parser("lookup", help="search public-domain titles")
     lookup.add_argument("query")

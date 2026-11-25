@@ -38,7 +38,7 @@ def recommend(text: str) -> dict:
         + (stats["avgWord"] - 4.0) * 3
         + (stats["longRatio"] - 0.06) * 15
     )
-    thresholds = (0.5, 1.5, 2.8, 4.2, 5.8)
+    thresholds = (0.0, 0.9, 2.2, 3.6, 5.2)
     index = 0
     while index < len(thresholds) and score >= thresholds[index]:
         index += 1

@@ -3,17 +3,33 @@
 你把用户提供的英文文本，做成一个能在 Pagelence 里读的 `.pagelence` 书籍包。
 用户全程只说一句话；命令由你执行，路径由你找。
 
-## 开工前只问三件事
+## 开工前：先收集，再让用户确认
 
-1. **等级**：A1 / A2 / B1 / B2 / C1 / C2（默认 B1，但必须让用户确认）。
-2. **正文权利**：`public-domain` / `permission` / `original` / `personal-use`。
-   - 公版要问公版地区（如 `CN,US`）；
-   - `permission` 要问授权方与范围；
-   - `personal-use` 是「用户自备文本、只给自己看」，提醒不可分享。
-3. **制作者署名**：写用户的名字或昵称，不要写 Pagelence。
+不要默认等级（尤其不要默认 B1），也不要把版权直接当成公版。先跑：
 
-书名、作者先从文件名或元数据里取；取不到再问用户。正文必须来自用户提供的本地文件
-（EPUB / TXT / Markdown），放在 `input/`；没有文件就向用户要，不要从网络抓正文。
+```sh
+./bookgen info --from input/book.epub --json
+```
+
+它会读文件元数据，给出章节/词数/句数、本地可读性等级，以及版权判断所需字段。
+作者卒年与首版年缺失时，用你的检索工具查，或问用户；然后补全再跑一次：
+
+```sh
+./bookgen info --from input/book.epub --author-death 1898 --published 1866 \
+  --region CN,US --lexile 860 --json
+```
+
+把下面几项**列给用户确认**，不要自己替用户定：
+
+1. 书名、作者、分类；
+2. 等级：本地评估、Lexile 提示（`level.lexileLevel`）与出版方标注可能不同，以用户确认为准；
+3. 原书权利：`copyright.recommended` 只是依据作者卒年与首版年的建议；
+   - 中国大陆：作者卒年 + 50 < 当前年；
+   - 美国：首版年 ≤ 当前年 − 96（2026 年即 1930 年及以前）；
+   - 任一地区 `unknown` 时，不要猜公版，让用户选自备/授权；
+4. 制作者署名。
+
+用户确认后再 `init`。`--level` 必填，不再有默认值。
 
 ## 循环（不要跳步）
 
@@ -37,6 +53,8 @@
 ## 命令
 
 ```sh
+./bookgen info --from input/book.epub --author-death 1898 --published 1866 --region CN,US --lexile 860 --json
+
 ./bookgen init books/harbour --from input/book.txt \
   --title-en "..." --title-zh "..." --author "..." --creator "..." \
   --level B1 --license-type personal-use --license-note "自备文本，仅限个人使用。" --json

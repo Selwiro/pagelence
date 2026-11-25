@@ -9,8 +9,8 @@
 - **WebUI**：`./bookgen serve`，浏览器打开 <http://127.0.0.1:8765>。顶部先放
   模型接口与 HTTP 代理（可留空）。五步引导：选「出版物 / 非出版物」并决定做
   「完整版 / 只要能读」→ 上传 EPUB / TXT / Markdown → 填书目 → 填制作者、原书权利、
-  书籍包许可（CC / 保留所有权利 / 自定义）与等级（可自动评估）→ 创建。出版物可联网
-  查 OpenLibrary / Wikidata 补书目；非出版物全部手填。
+  书籍包许可（CC / 保留所有权利 / 自定义）与等级（**不默认**，点自动评估或手选）→ 创建。
+  出版物可联网查 OpenLibrary / Wikidata 补书目；非出版物全部手填。
 - **GUI Agent**：把工具文件夹交给 DSH / Codex / Cursor，读 `AGENTS.md` 自己跑。
 
 ## 一分钟上手
@@ -38,6 +38,16 @@ Agent 会读 [AGENTS.md](AGENTS.md)，自己跑命令、自己写草稿、自己
 
 正文一律用本地文件：`init --from book.epub` 会自动分章，只取文字，图片与样式不进包；
 TXT / Markdown 直接按段落与空行分章。
+
+先用 `info` 收集事实、再交给用户确认（Agent 流程）：
+
+```sh
+./bookgen info --from book.epub --author-death 1898 --published 1866 \
+  --region CN,US --lexile 860
+```
+
+它返回章节/词数/句数、本地等级建议、Lexile 等级提示，以及按作者卒年与首版年算出的
+公版状态。`init --level` 现在必填，没有默认 B1。
 
 只想先要一个能读的包：
 

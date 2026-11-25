@@ -21,7 +21,7 @@ def create_project(
     title_zh: str = "",
     author: str = "Unknown",
     creator: str = "Pagelence user",
-    level: str = "B1",
+    level: str,
     licenses: dict,
     target_words: int | None = None,
     category: str = "other",

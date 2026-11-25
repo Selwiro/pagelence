@@ -180,7 +180,7 @@ class ProjectTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 run([
                     "init", str(root / "book"), "--from", str(text_path),
-                    "--title-en", "X", "--license-type", "personal-use",
+                    "--title-en", "X", "--level", "A2", "--license-type", "personal-use",
                 ])
 
     def test_init_has_category_and_ranges(self):
