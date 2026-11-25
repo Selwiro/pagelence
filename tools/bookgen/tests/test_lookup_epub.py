@@ -212,7 +212,8 @@ class LookupTest(unittest.TestCase):
                 return {"search": [{"id": "Q170583", "label": "Pride and Prejudice", "description": "1813 novel by Jane Austen"}]}
             if "Q170583" in url:
                 return {"entities": {"Q170583": {
-                    "labels": {"en": {"value": "Pride and Prejudice"}},
+                    "labels": {"en": {"value": "Pride and Prejudice"}, "zh": {"value": "傲慢與偏見"}},
+                    "descriptions": {"en": {"value": "1813 novel by Jane Austen"}, "zh": {"value": "简·奥斯丁小说"}},
                     "claims": {
                         "P50": [{"mainsnak": {"datavalue": {"value": {"id": "Q36322"}}}}],
                         "P577": [{"mainsnak": {"datavalue": {"value": {"time": "+1813-01-28T00:00:00Z"}}}}],
@@ -224,6 +225,8 @@ class LookupTest(unittest.TestCase):
         self.assertEqual(results[0]["source"], "wikidata")
         self.assertEqual(results[0]["authors"], ["Jane Austen"])
         self.assertEqual(results[0]["firstPublishYear"], 1813)
+        self.assertEqual(results[0]["titleZh"], "傲慢與偏見")
+        self.assertEqual(results[0]["descriptionZh"], "简·奥斯丁小说")
 
     def test_openlibrary_metadata(self):
         payload = {"docs": [{"key": "/works/OL1W", "title": "Alice", "author_name": ["Lewis Carroll"], "first_publish_year": 1865, "edition_count": 30}]}

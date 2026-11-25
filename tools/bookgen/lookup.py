@@ -256,8 +256,8 @@ def search_wikidata(query: str, fetcher=get_json, limit: int = 8) -> list[dict]:
     chosen = bookish or candidates
     ids = [item["id"] for item in chosen if item["id"]]
     payload = fetcher(_wikidata_url({
-        "action": "wbgetentities", "ids": "|".join(ids), "props": "claims|labels",
-        "languages": "en", "format": "json",
+        "action": "wbgetentities", "ids": "|".join(ids), "props": "claims|labels|descriptions",
+        "languages": "en|zh", "format": "json",
     }))
     entities = payload.get("entities") or {}
 
@@ -279,12 +279,14 @@ def search_wikidata(query: str, fetcher=get_json, limit: int = 8) -> list[dict]:
     for item in chosen:
         qid = item["id"]
         entity = entities.get(qid) or {}
-        label = ((entity.get("labels") or {}).get("en") or {}).get("value") or item["title"]
+        labels = entity.get("labels") or {}
+        descriptions = entity.get("descriptions") or {}
+        label = (labels.get("en") or {}).get("value") or item["title"]
         names = [authors[author_id] for author_id in _claim_ids(entity, "P50") if author_id in authors]
         if not names:
             fallback_author = _author_from_description(item["description"])
             names = [fallback_author] if fallback_author else []
-        results.append({
+        result = {
             "source": "wikidata",
             "key": qid,
             "title": label,
@@ -293,8 +295,17 @@ def search_wikidata(query: str, fetcher=get_json, limit: int = 8) -> list[dict]:
             "description": item["description"],
             "subjects": [],
             "pageUrl": f"https://www.wikidata.org/wiki/{qid}",
-        })
+        }
+        if (labels.get("zh") or {}).get("value"):
+            result["titleZh"] = labels["zh"]["value"]
+        if (descriptions.get("zh") or {}).get("value"):
+            result["descriptionZh"] = descriptions["zh"]["value"]
+        results.append(result)
     return results
+
+
+def _title_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (value or "").lower())
 
 
 def search_metadata(query: str, fetcher=None) -> list[dict]:
@@ -303,7 +314,7 @@ def search_metadata(query: str, fetcher=None) -> list[dict]:
     fetcher = fetcher or (lambda url: get_json(url, timeout=6))
     url = f"{OPENLIBRARY}?q={urllib.parse.quote(query.strip())}&limit=8"
     try:
-        return parse_openlibrary(fetcher(url))
+        primary = parse_openlibrary(fetcher(url))
     except (NetworkError, ValueError) as error:
         try:
             results = search_wikidata(query, fetcher)
@@ -312,6 +323,25 @@ def search_metadata(query: str, fetcher=None) -> list[dict]:
         if results:
             return results
         raise NetworkError(f"OpenLibrary 与 Wikidata 都没有结果（{error}）") from error
+
+    # OpenLibrary has richer bibliographic data but no Chinese labels; borrow
+    # them from Wikidata when it is reachable, without replacing the primary rows.
+    try:
+        chinese = search_wikidata(query, fetcher)
+    except NetworkError:
+        return primary
+    by_title = {_title_key(item.get("title", "")): item for item in chinese if item.get("title")}
+    for item in primary:
+        match = by_title.get(_title_key(item.get("title", "")))
+        if not match:
+            continue
+        if match.get("titleZh"):
+            item["titleZh"] = match["titleZh"]
+        if match.get("descriptionZh"):
+            item["descriptionZh"] = match["descriptionZh"]
+        if not item.get("description") and match.get("description"):
+            item["description"] = match["description"]
+    return primary
 
 
 def fetch_public_domain(book_id: int, out, fetcher_json=get_json, fetcher_bytes=get_bytes) -> dict:

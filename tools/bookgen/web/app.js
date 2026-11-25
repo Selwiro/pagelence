@@ -189,6 +189,7 @@ function handleWizardFile(file) {
       $('wizFileState').textContent = `已载入 EPUB：${file.name}`;
       $('wizSourceNext').disabled = false;
       if (!wiz.titleEn) wiz.titleEn = file.name.replace(/\.epub$/i, '').replace(/[-_]+/g, ' ');
+      fillMetaFields();
       if (wiz.kind === 'publication') $('wizMetaHint').textContent = '可点下方「查书目」补全作者与年份，也可以直接下一步手填。';
     };
     reader.readAsDataURL(file);
@@ -202,6 +203,7 @@ function handleWizardFile(file) {
       $('wizFileState').textContent = `已载入文本：${file.name}（${text.length} 字符）`;
       $('wizSourceNext').disabled = false;
       if (!wiz.titleEn) wiz.titleEn = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+      fillMetaFields();
       if (wiz.kind === 'publication') $('wizMetaHint').textContent = '可点下方「查书目」补全作者与年份，也可以直接下一步手填。';
     });
     return;
@@ -387,16 +389,20 @@ $('wizMetaResults').addEventListener('click', (event) => {
   if (!row) return;
   const item = $('wizMetaResults')._results?.[Number(row.dataset.meta)];
   if (!item) return;
-  $('wizTitleEn').value = item.title || $('wizTitleEn').value;
-  if ((item.authors || []).length) $('wizAuthor').value = item.authors.join(', ');
+  wiz.titleEn = item.title || wiz.titleEn;
+  if ((item.authors || []).length) wiz.author = item.authors.join(', ');
+  if (item.titleZh) wiz.titleZh = item.titleZh;
+  if (item.description) wiz.descEn = item.description;
+  if (item.descriptionZh) wiz.descZh = item.descriptionZh;
+  fillMetaFields();
   document.querySelectorAll('#wizMetaResults .meta-result').forEach((node) => {
     node.classList.toggle('selected', node === row);
   });
   const picked = $('wizMetaSelected');
   picked.classList.remove('hidden');
   picked.textContent = [
-    `已选中：${item.title}${item.authors?.length ? ' · ' + item.authors.join(', ') : ''}${item.firstPublishYear ? ' · ' + item.firstPublishYear : ''}`,
-    '书名与作者已填入，可继续手改。',
+    `已选中：${item.title}${item.titleZh ? ' / ' + item.titleZh : ''}${item.authors?.length ? ' · ' + item.authors.join(', ') : ''}${item.firstPublishYear ? ' · ' + item.firstPublishYear : ''}`,
+    '书名、作者与能查到的简介已填入，可继续手改。',
     (!wiz.text && !wiz.epubBase64) ? '还需要先上传书籍文件，才能点「下一步」。' : '点「下一步」核对书目。',
   ].join(' ');
   $('wizMetaHint').textContent = `已从 ${item.source === 'wikidata' ? 'Wikidata' : 'OpenLibrary'} 带入书目，可直接修改。`;
@@ -404,7 +410,11 @@ $('wizMetaResults').addEventListener('click', (event) => {
 
 $('wizSourceNext').addEventListener('click', () => {
   if (!wiz.text && !wiz.epubBase64) { toast('还没有载入书籍文件', true); return; }
-  if (!wiz.titleEn) wiz.titleEn = $('wizTitleEn').value.trim();
+  wiz.titleEn = $('wizTitleEn').value.trim() || wiz.titleEn;
+  wiz.titleZh = $('wizTitleZh').value.trim() || wiz.titleZh;
+  wiz.author = $('wizAuthor').value.trim() || wiz.author;
+  wiz.descZh = $('wizDescZh').value.trim() || wiz.descZh;
+  wiz.descEn = $('wizDescEn').value.trim() || wiz.descEn;
   fillMetaFields();
   showWizard('meta');
 });
