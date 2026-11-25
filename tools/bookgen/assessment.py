@@ -99,6 +99,12 @@ def assess_file(path: Path | str, *, title: str = "", author: str = "",
     words = word_count(text)
     sentences = sum(len(split_sentences(paragraph)) for chapter in chapters for paragraph in chapter["paragraphs"])
     local = recommend(text)
+    lexile_score = lexile_level(lexile)
+    note = ""
+    if lexile_score and lexile_score != local["level"]:
+        note = f"本地评估 {local['level']} 与 Lexile 提示 {lexile_score} 不一致，以用户确认为准。"
+    elif words < 2000:
+        note = "正文较短，本地等级只作参考。"
     return {
         "ok": True,
         "file": str(path),
@@ -116,7 +122,9 @@ def assess_file(path: Path | str, *, title: str = "", author: str = "",
             "source": "local-readability",
             "reason": local["reason"],
             "lexile": lexile,
-            "lexileLevel": lexile_level(lexile),
+            "lexileLevel": lexile_score,
+            "confidence": "low" if words < 2000 else "medium",
+            "note": note,
         },
         "copyright": assess_copyright(published, author_death, regions),
         "needsConfirmation": ["title", "author", "level", "copyright"],
