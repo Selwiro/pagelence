@@ -625,7 +625,7 @@ function fillUnitSelect(units) {
 
 $('saveConfig').addEventListener('click', async () => {
   try {
-    await api('/api/config', {
+    const saved = await api('/api/config', {
       method: 'POST',
       body: {
         baseUrl: $('cfgBaseUrl').value.trim(),
@@ -634,8 +634,9 @@ $('saveConfig').addEventListener('click', async () => {
         proxy: $('cfgProxy').value.trim(),
       },
     });
+    if (state.bootstrap) state.bootstrap.config = saved.config;
     $('cfgKey').value = '';
-    $('keyState').textContent = '已保存';
+    $('keyState').textContent = saved.config.hasKey ? '已保存 key' : '未保存 key';
     toast('接口设置已保存');
   } catch (error) { toast(error.message, true); }
 });
