@@ -54,4 +54,6 @@ Agent 会读 `AGENTS.md`，问你等级、权利、署名三件事，然后自�
 - 只支持英文正文（与 App 一致）；EPUB 只取文字。
 - `personal-use` 的包只能自己读，不能分享；`share` 会拒绝。
 - 生成内容需要模型接口；可读包不需要。
+- 查公版若报证书错误：工具会自动改用系统 CA（macOS 的 `/etc/ssl/cert.pem`），
+  仍失败时设置 `SSL_CERT_FILE`，或运行 Python 目录里的 `Install Certificates.command`。
 - 详细说明见 `README.md`，Agent 规则见 `AGENTS.md`。

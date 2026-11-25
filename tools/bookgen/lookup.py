@@ -11,29 +11,86 @@ The network functions are injectable so tests stay offline.
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import ssl
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 GUTENDEX = "https://gutendex.com/books"
 OPENLIBRARY = "https://openlibrary.org/search.json"
 HEADERS = {"User-Agent": "Pagelence-bookgen/0.1 (+https://selwiro.github.io/pagelence/)"}
 TEXT_FORMATS = ("text/plain; charset=utf-8", "text/plain; charset=us-ascii", "text/plain")
 
+#: macOS framework builds of Python ship without a CA bundle; LibreSSL's system
+#: bundle is the usual fix. Homebrew and Linux paths are included for the rest.
+CA_BUNDLES = (
+    "/etc/ssl/cert.pem",
+    "/opt/homebrew/etc/openssl@3/cert.pem",
+    "/usr/local/etc/openssl@3/cert.pem",
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+)
+
 
 class NetworkError(RuntimeError):
     pass
 
 
+def _ssl_context() -> ssl.SSLContext:
+    candidates = []
+    if os.environ.get("SSL_CERT_FILE"):
+        candidates.append(os.environ["SSL_CERT_FILE"])
+    candidates.extend(CA_BUNDLES)
+    for candidate in candidates:
+        try:
+            if Path(candidate).is_file():
+                return ssl.create_default_context(cafile=candidate)
+        except (OSError, ssl.SSLError):
+            continue
+    return ssl.create_default_context()
+
+
+def _needs_curl(error: BaseException) -> bool:
+    reason = getattr(error, "reason", error)
+    text = str(reason).upper()
+    return isinstance(reason, ssl.SSLError) or ("CERTIFICATE" in text and "VERIFY" in text)
+
+
+def _curl(url: str, timeout: int) -> bytes:
+    """Last resort: macOS curl uses the system keychain, framework Python may not."""
+    curl = shutil.which("curl") or "/usr/bin/curl"
+    if not Path(curl).is_file():
+        raise NetworkError(
+            "系统没有可用的 CA 证书，也没有 curl。请设置 SSL_CERT_FILE，"
+            "或运行 Python 的 Install Certificates.command。"
+        )
+    result = subprocess.run(
+        [curl, "-fsSL", "--proto", "=https", "--max-time", str(timeout), url],
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()[:240]
+        raise NetworkError(f"下载失败：{detail or f'curl exited {result.returncode}'}")
+    return result.stdout
+
+
 def _open(url: str, timeout: int = 20) -> bytes:
     request = urllib.request.Request(url, headers=HEADERS)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as response:
             return response.read()
     except urllib.error.HTTPError as error:
         raise NetworkError(f"请求失败（HTTP {error.code}）：{url}") from error
-    except (urllib.error.URLError, TimeoutError) as error:
-        raise NetworkError(f"无法连接网络：{error}") from error
+    except urllib.error.URLError as error:
+        if _needs_curl(error):
+            return _curl(url, timeout)
+        raise NetworkError(f"无法连接网络：{error.reason}") from error
+    except TimeoutError as error:
+        raise NetworkError("网络超时：目标站点没有响应（可能被防火墙或代理拦截）") from error
 
 
 def get_json(url: str, timeout: int = 20) -> dict:

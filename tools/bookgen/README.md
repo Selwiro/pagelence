@@ -108,6 +108,13 @@ books/harbour/
 python3 -m unittest discover -s tests     # 工具自身的测试
 ```
 
+## 证书问题
+
+macOS 的 framework 版 Python 可能没有 CA 包，联网检索会报
+`CERTIFICATE_VERIFY_FAILED`。bookgen 会先找 `/etc/ssl/cert.pem` 等系统 CA，
+再退回 `curl`；仍然失败时设置 `SSL_CERT_FILE` 或运行 Python 的
+`Install Certificates.command`。
+
 ## 边界（M1）
 
 - 只吃英文纯文本 / Markdown / 粘贴；EPUB、PDF、HTML 在 M4。

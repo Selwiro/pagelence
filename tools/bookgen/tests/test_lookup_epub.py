@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import json
+import ssl
 import sys
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TOOLS))
 
 from bookgen.epub import EpubError, extract_chapters  # noqa: E402
+from bookgen import lookup  # noqa: E402
 from bookgen.lookup import (  # noqa: E402
     NetworkError,
     fetch_public_domain,
@@ -175,6 +179,24 @@ class LookupTest(unittest.TestCase):
             self.assertEqual(result["id"], 11)
             self.assertEqual(len(result["sha256"]), 64)
             self.assertEqual(result["sizeBytes"], out.stat().st_size)
+
+    def test_ssl_certificate_failure_falls_back_to_curl(self):
+        failure = urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+        with patch("bookgen.lookup.urllib.request.urlopen", side_effect=failure):
+            with patch("bookgen.lookup._curl", return_value=b"ok") as curl:
+                self.assertEqual(lookup._open("https://example.test/books"), b"ok")
+                curl.assert_called_once()
+
+    def test_network_timeout_does_not_use_curl(self):
+        failure = urllib.error.URLError(TimeoutError("timed out"))
+        with patch("bookgen.lookup.urllib.request.urlopen", side_effect=failure):
+            with patch("bookgen.lookup._curl") as curl:
+                with self.assertRaises(NetworkError):
+                    lookup._open("https://example.test/books")
+                curl.assert_not_called()
+
+    def test_ssl_context_requires_verification(self):
+        self.assertEqual(lookup._ssl_context().verify_mode, ssl.CERT_REQUIRED)
 
     def test_openlibrary_metadata(self):
         payload = {"docs": [{"key": "/works/OL1W", "title": "Alice", "author_name": ["Lewis Carroll"], "first_publish_year": 1865, "edition_count": 30}]}
