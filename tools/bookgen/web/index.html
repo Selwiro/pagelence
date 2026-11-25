@@ -33,58 +33,165 @@
 
   <main>
     <section id="tab-import" class="tab active">
-      <div class="grid two">
-        <div class="card">
-          <h2>从文本建书</h2>
-          <p class="muted">英文纯文本或 Markdown。段与段之间空一行；<code>CHAPTER I.</code> 这类标题会被识别为章。</p>
-          <label>工程目录名 <input id="initName" placeholder="harbour" autocomplete="off"></label>
-          <label>正文
-            <textarea id="initText" rows="12" placeholder="Paste the English text here…"></textarea>
-          </label>
-          <label class="file">或选择 .txt / .md 文件 <input id="initFile" type="file" accept=".txt,.md,text/plain,text/markdown"></label>
-          <div class="row">
-            <label>等级 <select id="initLevel"></select></label>
-            <label>分类 <select id="initCategory"></select></label>
-          </div>
-          <div class="row">
-            <label>书名（中文） <input id="initTitleZh" placeholder="港灯"></label>
-            <label>书名（英文） <input id="initTitleEn" placeholder="The Harbour Light"></label>
-          </div>
-          <div class="row">
-            <label>作者 <input id="initAuthor" placeholder="Author"></label>
-            <label>制作者 <input id="initCreator" placeholder="你的名字"></label>
+      <div class="wizard">
+        <ol class="wizard-steps" id="wizardSteps">
+          <li class="active" data-step="type">1 类型</li>
+          <li data-step="source">2 来源</li>
+          <li data-step="meta">3 书目</li>
+          <li data-step="rights">4 权利</li>
+          <li data-step="finish">5 创建</li>
+        </ol>
+
+        <div class="card wizard-panel" data-panel="type">
+          <h2>你要做什么书？</h2>
+          <p class="muted">三条路只在「正文从哪来」和「默认许可」上不同，后面共用同一套阅读器与打包格式。</p>
+          <div class="choice-grid">
+            <button class="choice" data-kind="public-domain">
+              <strong>公版书</strong>
+              <span>作者已进入公有领域。从 Gutenberg、Standard Ebooks、维基文库检索，直接取书目与正文。</span>
+            </button>
+            <button class="choice" data-kind="publication">
+              <strong>非公版出版物</strong>
+              <span>仍在版权期。只上传你手里的书籍文件，不从网络取正文；可联网补书目信息。</span>
+            </button>
+            <button class="choice" data-kind="nonpublication">
+              <strong>非出版物</strong>
+              <span>文章、讲义、自写文本等。上传文件，所有信息自己填。</span>
+            </button>
           </div>
         </div>
 
-        <div class="card">
-          <h2>权利声明</h2>
-          <p class="muted">决定这个包能不能分享，必须如实填写。</p>
-          <label>来源许可
-            <select id="initLicense">
-              <option value="personal-use">自备自用（仅限本机）</option>
-              <option value="public-domain">公版</option>
-              <option value="permission">已获授权</option>
-              <option value="original">原创</option>
-            </select>
-          </label>
-          <label id="pdRow">公版地区 <input id="initPublicDomain" value="CN,US" placeholder="CN,US"></label>
-          <label>许可说明
-            <textarea id="initLicenseNote" rows="3" placeholder="personal-use：自备文本，仅限个人使用；permission：授权方与范围"></textarea>
-          </label>
-          <label>来源链接（可选） <input id="initSourceUrl" placeholder="https://…"></label>
-          <div class="notice" id="licenseNotice"></div>
-          <button id="createBook" class="primary">创建工程</button>
-        </div>
-      </div>
+        <div class="card wizard-panel hidden" data-panel="source">
+          <div class="row between">
+            <h2 id="wizSourceTitle">选择来源</h2>
+            <span class="muted" id="wizKindBadge"></span>
+          </div>
 
-      <div class="card">
-        <h2>只有书名？先查公版</h2>
-        <p class="muted">只查 Project Gutenberg（美国公版）。非公版不会下载正文，只提示自备文本。</p>
-        <div class="row">
-          <label>书名或作者 <input id="lookupQuery" placeholder="Alice in Wonderland"></label>
-          <button id="lookupButton" class="ghost">查公版</button>
+          <div id="publicSource">
+            <div class="row">
+              <label>书名或作者 <input id="wizSearch" placeholder="Alice in Wonderland"></label>
+              <button id="wizSearchBtn" class="primary">搜索公版</button>
+            </div>
+            <div class="chips" id="wizSources">
+              <button type="button" class="chip active" data-source="all">全部</button>
+              <button type="button" class="chip" data-source="gutenberg">Gutenberg</button>
+              <button type="button" class="chip" data-source="standardebooks">Standard Ebooks</button>
+              <button type="button" class="chip" data-source="wikisource">维基文库</button>
+            </div>
+            <div id="wizSearchState" class="muted"></div>
+            <div id="wizResults"></div>
+            <div class="notice">
+              Standard Ebooks 不允许脚本直接下载：点结果里的「打开页面」手动下载 EPUB，
+              再在下面上传。Gutenberg 与维基文库可直接取正文。
+            </div>
+            <label class="file">或上传已下载的书籍文件
+              <input id="wizPublicFile" type="file" accept=".epub,.txt,.md,text/plain">
+            </label>
+            <div id="wizPublicFileState" class="muted"></div>
+          </div>
+
+          <div id="fileSource" class="hidden">
+            <p id="fileHint" class="muted"></p>
+            <label class="file">书籍文件
+              <input id="wizFile" type="file" accept=".epub,.txt,.md,text/plain">
+            </label>
+            <div id="wizFileState" class="muted"></div>
+
+            <div id="pubMetaSearch" class="hidden">
+              <h3>联网补全书目信息（可选）</h3>
+              <div class="row">
+                <label>书名 <input id="wizMetaQuery" placeholder="书名或作者"></label>
+                <button id="wizMetaBtn" class="ghost">查 OpenLibrary</button>
+              </div>
+              <div id="wizMetaResults"></div>
+            </div>
+          </div>
+
+          <div class="row between">
+            <button class="ghost" data-back="type">上一步</button>
+            <button id="wizSourceNext" class="primary" disabled>下一步</button>
+          </div>
         </div>
-        <div id="lookupResults"></div>
+
+        <div class="card wizard-panel hidden" data-panel="meta">
+          <h2>书目信息</h2>
+          <p class="muted">公版与出版物会自动带入一部分；都可以改。中文书名留空时用英文书名。</p>
+          <div class="row">
+            <label>书名（英文） <input id="wizTitleEn" placeholder="Alice's Adventures in Wonderland"></label>
+            <label>书名（中文） <input id="wizTitleZh" placeholder="爱丽丝漫游仙境记"></label>
+          </div>
+          <div class="row">
+            <label>作者 <input id="wizAuthor" placeholder="Lewis Carroll"></label>
+            <label>分类 <select id="wizCategory"></select></label>
+          </div>
+          <label>简介（中文） <textarea id="wizDescZh" rows="2" placeholder="一两句事实性简介"></textarea></label>
+          <label>简介（英文） <textarea id="wizDescEn" rows="2" placeholder="One or two factual sentences"></textarea></label>
+          <div class="row between">
+            <button class="ghost" data-back="source">上一步</button>
+            <button id="wizMetaNext" class="primary">下一步</button>
+          </div>
+        </div>
+
+        <div class="card wizard-panel hidden" data-panel="rights">
+          <h2>制作者、许可与等级</h2>
+          <div class="row">
+            <label>制作者署名 <input id="wizCreator" placeholder="你的名字或昵称"></label>
+            <label>书籍包许可
+              <select id="wizCreatorLicense">
+                <option value="CC-BY-SA-4.0">CC BY-SA 4.0（推荐）</option>
+                <option value="CC-BY-4.0">CC BY 4.0</option>
+                <option value="CC-BY-NC-SA-4.0">CC BY-NC-SA 4.0</option>
+                <option value="all-rights-reserved">保留所有权利</option>
+                <option value="custom">自定义</option>
+              </select>
+            </label>
+          </div>
+          <div id="wizCreatorExtra" class="hidden">
+            <div class="row">
+              <label>许可名称 <input id="wizCreatorName" placeholder="例如：仅限个人学习"></label>
+              <label>许可链接（可选） <input id="wizCreatorUrl" placeholder="https://…"></label>
+            </div>
+            <label>许可条款 <textarea id="wizCreatorText" rows="2" placeholder="一句话写清允许什么、不允许什么"></textarea></label>
+          </div>
+
+          <h3>原书权利</h3>
+          <div class="row">
+            <label>类型 <select id="wizSourceType"></select></label>
+            <label id="wizSourceRegionRow">公版地区 <input id="wizSourceRegions" value="CN,US"></label>
+          </div>
+          <label id="wizSourceNoteRow">说明
+            <textarea id="wizSourceNote" rows="2" placeholder="permission：授权方与范围；personal-use：自备文本，仅限个人使用"></textarea>
+          </label>
+          <div id="wizSourceCustomRow" class="hidden">
+            <div class="row">
+              <label>自定义许可名称 <input id="wizSourceCustomName" placeholder="例如：出版社书面授权"></label>
+              <label>链接（可选） <input id="wizSourceCustomUrl" placeholder="https://…"></label>
+            </div>
+          </div>
+
+          <h3>阅读等级</h3>
+          <div class="row">
+            <label>等级 <select id="wizLevel"></select></label>
+            <button id="wizRecommend" class="ghost">自动评估并推荐</button>
+          </div>
+          <div id="wizLevelNote" class="muted"></div>
+
+          <div class="row between">
+            <button class="ghost" data-back="meta">上一步</button>
+            <button id="wizRightsNext" class="primary">下一步</button>
+          </div>
+        </div>
+
+        <div class="card wizard-panel hidden" data-panel="finish">
+          <h2>确认并创建</h2>
+          <div id="wizSummary" class="summary"></div>
+          <label>工程目录名 <input id="wizProjectName" placeholder="alice-1866"></label>
+          <p class="muted">创建后进入「结构」页核对章节与单元，再去「生成」页补学习内容。</p>
+          <div class="row between">
+            <button class="ghost" data-back="rights">上一步</button>
+            <button id="wizCreate" class="primary">创建工程</button>
+          </div>
+        </div>
       </div>
     </section>
 

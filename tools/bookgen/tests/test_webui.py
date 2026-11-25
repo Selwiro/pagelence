@@ -118,6 +118,30 @@ class WebUITest(unittest.TestCase):
         mode = oct(self.config_path.stat().st_mode & 0o777)
         self.assertEqual(mode, "0o600")
 
+    def test_08_wizard_markup(self):
+        status, body = self.request("/", token="")
+        self.assertEqual(status, 200)
+        for kind in (b'data-kind="public-domain"', b'data-kind="publication"', b'data-kind="nonpublication"'):
+            self.assertIn(kind, body)
+        for panel in (b'data-panel="type"', b'data-panel="source"', b'data-panel="meta"',
+                      b'data-panel="rights"', b'data-panel="finish"'):
+            self.assertIn(panel, body)
+
+    def test_09_level_and_creator_licence(self):
+        status, body = self.request("/api/level", "POST", {"text": "Tom is a boy. He has a dog."})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["level"], "A1")
+        status, body = self.request("/api/init", "POST", {
+            "project": "rights", "text": TEXT,
+            "titleEn": "Rights Book", "titleZh": "权利测试", "author": "Tester",
+            "creator": "Tester", "level": "A2", "category": "other",
+            "sourceType": "personal-use", "sourceNote": "自备文本，仅限个人使用。",
+            "creatorLicense": "all-rights-reserved", "creatorLicenseName": "保留所有权利",
+        })
+        self.assertEqual(status, 200, body)
+        meta = json.loads((Path(self.tmp.name) / "books" / "rights" / "meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["licenses"]["creator"]["type"], "all-rights-reserved")
+
     def test_06_epub_upload(self):
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:

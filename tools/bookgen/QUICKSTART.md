@@ -16,11 +16,18 @@
 ./bookgen serve
 ```
 
-macOS 也可以双击 `start.command`。浏览器打开 <http://127.0.0.1:8765>。导入页可以：
+macOS 也可以双击 `start.command`。浏览器打开 <http://127.0.0.1:8765>。导入页是五步引导：
 
-- 粘贴文本，或选择 `.txt` / `.md` / `.epub`；
-- 只填书名时，用「只有书名？先查公版」查 Project Gutenberg；
-- 建好工程后到「打包」页，最低完整度选 `readable`，直接生成 `.pagelence`。
+1. **选类型**：公版书 / 非公版出版物 / 非出版物。
+2. **选来源**：
+   - 公版书：搜索 Gutenberg、Standard Ebooks、维基文库；Gutenberg 与维基文库可直接取正文，
+     Standard Ebooks 需打开页面手动下载 EPUB 再上传。
+   - 非公版出版物：只上传你自备的 EPUB，不从网络取正文；可查 OpenLibrary 补书目。
+   - 非出版物：上传 TXT / Markdown / EPUB，信息自己填。
+3. **书目**：书名、作者、分类、简介。
+4. **权利与等级**：制作者、书籍包许可（CC / 保留所有权利 / 自定义）、原书权利
+   （公版地区 / 已获授权 / 自用 / 原创 / 自定义）、等级（可自动评估或手选）。
+5. **创建**，然后到「打包」页选 `readable` 直接出包。
 
 不填 API key 也能用「可读包」；要句译、导读、测验、语法，才需要 API（OpenAI-compatible，
 或本地 Ollama）。

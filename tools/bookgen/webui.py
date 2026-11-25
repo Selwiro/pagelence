@@ -35,7 +35,7 @@ from .worksheet import make_worksheet
 
 STATIC = Path(__file__).parent / "web"
 MAX_BODY = 32 * 1024 * 1024
-LICENSE_TYPES = ["public-domain", "permission", "original", "personal-use"]
+LICENSE_TYPES = ["public-domain", "permission", "original", "personal-use", "custom"]
 
 
 class Workspace:
@@ -192,32 +192,80 @@ def _rebuild(project: Project, grammar: GrammarLibrary):
     return book, manifest, errors
 
 
-def _licenses(payload: dict) -> dict:
-    kind = payload.get("licenseType")
+CC_LICENSES = {
+    "CC-BY-4.0": ("Creative Commons Attribution 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+    "CC-BY-SA-4.0": ("Creative Commons Attribution-ShareAlike 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
+    "CC-BY-NC-SA-4.0": ("Creative Commons Attribution-NonCommercial-ShareAlike 4.0", "https://creativecommons.org/licenses/by-nc-sa/4.0/"),
+}
+SCOPE = "句译、导读、测验、提示、语法解析、长难句解析与版面"
+
+
+def _source_license(payload: dict) -> dict:
+    kind = str(payload.get("sourceType") or payload.get("licenseType") or "").strip()
     if kind not in LICENSE_TYPES:
-        raise ValueError("licenseType is required")
+        raise ValueError("请选择正文权利")
+    if kind == "custom":
+        note = str(payload.get("sourceNote") or payload.get("licenseNote") or "").strip()
+        if not note:
+            raise ValueError("自定义原书许可必须写一段说明")
+        source = {"type": "custom", "name": str(payload.get("sourceCustomName") or "自定义").strip(), "note": note}
+        if payload.get("sourceUrl"):
+            source["url"] = str(payload["sourceUrl"]).strip()
+        return source
+
     source = {"type": kind}
     if kind == "public-domain":
-        regions = [region.strip().upper() for region in str(payload.get("publicDomain") or "").split(",") if region.strip()]
+        raw = payload.get("sourceRegions") or payload.get("publicDomain") or ""
+        regions = [region.strip().upper() for region in str(raw).split(",") if region.strip()]
         if not regions:
             raise ValueError("公版书要填写公版地区，例如 CN,US")
         source["publicDomain"] = regions
     if kind in {"permission", "personal-use"}:
-        note = str(payload.get("licenseNote") or "").strip()
+        note = str(payload.get("sourceNote") or payload.get("licenseNote") or "").strip()
         if not note:
             raise ValueError("permission / personal-use 必须填写许可说明")
         source["note"] = note
-    elif payload.get("licenseNote"):
-        source["note"] = str(payload["licenseNote"]).strip()
+    elif payload.get("sourceNote") or payload.get("licenseNote"):
+        source["note"] = str(payload.get("sourceNote") or payload["licenseNote"]).strip()
     if payload.get("sourceUrl"):
         source["url"] = str(payload["sourceUrl"]).strip()
-    creator = {
-        "type": "CC-BY-SA-4.0",
-        "name": "Creative Commons Attribution-ShareAlike 4.0",
-        "url": "https://creativecommons.org/licenses/by-sa/4.0/",
-        "scope": "句译、导读、测验、提示、语法解析、长难句解析与版面",
+    return source
+
+
+def _creator_license(payload: dict) -> dict:
+    kind = str(payload.get("creatorLicense") or "CC-BY-SA-4.0")
+    if kind in CC_LICENSES:
+        name, url = CC_LICENSES[kind]
+        return {"type": kind, "name": name, "url": url, "scope": SCOPE}
+    if kind == "all-rights-reserved":
+        return {
+            "type": kind,
+            "name": str(payload.get("creatorLicenseName") or "保留所有权利"),
+            "text": "保留所有权利。除法律允许的情形外，未经制作者许可不得复制、分发或改编。",
+            "scope": SCOPE,
+        }
+    if kind == "custom":
+        name = str(payload.get("creatorLicenseName") or "").strip()
+        note = str(payload.get("creatorLicenseText") or "").strip()
+        if not name or not note:
+            raise ValueError("自定义书籍包许可要填写名称与条款")
+        return {"type": "custom", "name": name, "text": note, "scope": SCOPE}
+    raise ValueError(f"unknown creator licence {kind!r}")
+
+
+def _licenses(payload: dict) -> dict:
+    return {"source": _source_license(payload), "creator": _creator_license(payload)}
+
+
+def _book_source(payload: dict) -> dict:
+    source = {
+        "publisher": str(payload.get("sourcePublisher") or "用户自备文本"),
+        "note": str(payload.get("bookSourceNote") or "由 bookgen WebUI 创建。"),
     }
-    return {"source": source, "creator": creator}
+    url = str(payload.get("bookSourceUrl") or "").strip()
+    if url:
+        source["url"] = url
+    return source
 
 
 class BookgenApp:
@@ -439,6 +487,16 @@ def make_handler(app: BookgenApp):
                 query = query.get("q", "")
                 self._json({"ok": True, "results": search_public_domain(query)})
                 return
+            if path == "/api/search":
+                from .sources import search_all
+
+                self._json({"ok": True, **search_all(query.get("q", ""), query.get("source", "all"))})
+                return
+            if path == "/api/metadata":
+                from .lookup import search_metadata
+
+                self._json({"ok": True, "results": search_metadata(query.get("q", ""))})
+                return
             if path == "/api/lint":
                 from .lint import lint_project
 
@@ -474,7 +532,7 @@ def make_handler(app: BookgenApp):
                 text = str(payload.get("text") or "")
                 chapters = None
                 input_sha = None
-                input_name = "pasted text"
+                input_name = str(payload.get("inputName") or "pasted text")
                 title_en = str(payload.get("titleEn") or "")
                 author = str(payload.get("author") or "Unknown")
                 epub = str(payload.get("epubBase64") or "")
@@ -505,12 +563,60 @@ def make_handler(app: BookgenApp):
                     level=str(payload.get("level") or "B1"),
                     licenses=_licenses(payload),
                     category=str(payload.get("category") or "other"),
-                    source={"publisher": "用户自备文本", "note": "由 bookgen WebUI 创建。"},
+                    source=_book_source(payload),
+                    description_zh=str(payload.get("descriptionZh") or ""),
+                    description_en=str(payload.get("descriptionEn") or ""),
                     input_name=input_name,
                     chapters=chapters,
                     input_sha256=input_sha,
                 )
                 self._json(result)
+                return
+            if path == "/api/import-source":
+                from .sources import fetch_source
+
+                item = payload.get("item") or {}
+                result = fetch_source(item)
+                self._json({"ok": True, "item": item, **result})
+                return
+            if path == "/api/level":
+                from .readability import LEVELS, prompt_for, recommend
+
+                text = str(payload.get("text") or "")
+                if not text and payload.get("epubBase64"):
+                    from .epub import extract_chapters
+
+                    data = base64.b64decode(str(payload["epubBase64"]).split(",", 1)[-1])
+                    with tempfile.NamedTemporaryFile(suffix=".epub", delete=False) as handle:
+                        handle.write(data)
+                        temp_path = Path(handle.name)
+                    try:
+                        chapters, _meta = extract_chapters(temp_path)
+                    finally:
+                        temp_path.unlink(missing_ok=True)
+                    text = "\n\n".join(paragraph for chapter in chapters for paragraph in chapter["paragraphs"])
+                result = recommend(text)
+                if payload.get("useAI"):
+                    provider = app.config()
+                    ok, message = provider.usable()
+                    if ok:
+                        try:
+                            answer = chat_json(prompt_for(text), provider, timeout=120)
+                            level = str(answer.get("level") or "").upper()
+                            if level in LEVELS:
+                                result = {
+                                    "level": level,
+                                    "reason": str(answer.get("reason") or "AI 判定"),
+                                    "source": "ai",
+                                    "stats": result["stats"],
+                                }
+                            else:
+                                result["note"] = "AI 返回的等级不合法，已用本地评估"
+                        except ProviderError as error:
+                            result["note"] = f"AI 判定失败，已用本地评估：{error}"
+                    else:
+                        result["note"] = f"未配置可用的 API，已用本地评估（{message}）"
+                self._json({"ok": True, **result})
                 return
             if path == "/api/generate":
                 project = str(payload.get("project") or "")

@@ -61,6 +61,8 @@ def license_texts(meta: dict) -> dict[str, bytes]:
         creator_lines.append(f"范围：{creator['scope']}")
     if creator.get("note"):
         creator_lines.append(f"说明：{creator['note']}")
+    if creator.get("text"):
+        creator_lines += ["", "条款：", str(creator["text"]).strip()]
     creator_lines += ["", f"生成日期：{today()}", ""]
 
     return {

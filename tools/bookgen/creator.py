@@ -7,6 +7,8 @@ from pathlib import Path
 from .ingest import detect_chapters, prepare
 from .levels import target_words as level_target
 from .paths import sha256_of
+
+from content import licence_errors
 from .project import CATEGORIES, Project, new_meta, slug, today
 from .structure import preview, split_ranges
 
@@ -32,6 +34,10 @@ def create_project(
     input_sha256: str | None = None,
     force: bool = False,
 ) -> dict:
+    errors = licence_errors(licenses)
+    if errors:
+        raise ValueError("许可信息不完整：" + "；".join(errors))
+
     project = Project(root)
     if project.meta_path.exists() and not force:
         raise ValueError(f"{project.root} already has meta.json; use --force or another directory")
