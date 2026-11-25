@@ -55,6 +55,7 @@ document.querySelectorAll('#tabs button').forEach((button) => {
     if (button.dataset.tab === 'structure') loadStructure();
     if (button.dataset.tab === 'review') loadUnitList();
     if (button.dataset.tab === 'pack') { loadProject(); loadLint(); }
+    if (button.dataset.tab === 'generate') loadProject();
   });
 });
 
@@ -75,6 +76,7 @@ async function bootstrap() {
 
   $('cfgBaseUrl').value = data.config.baseUrl;
   $('cfgModel').value = data.config.model;
+  $('cfgProxy').value = data.config.proxy || '';
   $('keyState').textContent = data.config.hasKey ? '已保存 key' : '未保存 key';
 
   fillProjects(data.projects);
@@ -90,10 +92,6 @@ function fillProjects(projects) {
     .map((item) => `<option value="${esc(item.name)}">${esc(item.title?.zh || item.bookId || item.name)} · ${esc(item.level || '')}</option>`)
     .join('');
   if (state.project) select.value = state.project;
-  else if (projects.length) {
-    select.value = projects[0].name;
-    state.project = projects[0].name;
-  }
 }
 
 async function refreshProjects() {
@@ -122,6 +120,7 @@ const wiz = {
   creator: '',
   creatorLicense: 'CC-BY-SA-4.0',
   level: 'B1',
+  contentMode: 'complete',
 };
 
 const KIND_LABELS = {
@@ -131,6 +130,7 @@ const KIND_LABELS = {
 };
 const SOURCE_LABELS = {
   gutenberg: 'Gutenberg',
+  internetarchive: 'Internet Archive',
   standardebooks: 'Standard Ebooks',
   wikisource: '维基文库',
 };
@@ -242,6 +242,7 @@ async function wizUseResult(item) {
     if (data.warning) toast(data.warning, true);
     $('wizSourceNext').disabled = false;
     fillMetaFields();
+    $('wizMetaHint').textContent = `已从 ${SOURCE_LABELS[wiz.item.source] || wiz.item.source} 带入书目，可直接修改。`;
     showWizard('meta');
   } catch (error) {
     $('wizSearchState').textContent = '';
@@ -367,6 +368,7 @@ function renderSummary() {
   const creatorLicense = $('wizCreatorLicense').value;
   $('wizSummary').textContent = [
     `类型：${KIND_LABELS[wiz.kind]}`,
+    `制作方式：${selectedContentMode() === 'readable' ? '只要能读' : '完整版'}`,
     `来源：${wiz.item ? (SOURCE_LABELS[wiz.item.source] + ' · ' + wiz.item.title) : (wiz.fileKind === 'epub' ? '上传的 EPUB' : '上传的文本')}`,
     `书名：${wiz.titleZh || wiz.titleEn} / ${wiz.titleEn}`,
     `作者：${wiz.author || '（未填）'}`,
@@ -378,6 +380,10 @@ function renderSummary() {
     `正文：${wiz.text ? wiz.text.length + ' 字符' : 'EPUB 文件'}`,
   ].join('\n');
   if (!$('wizProjectName').value) $('wizProjectName').value = slug(wiz.titleEn || wiz.titleZh || 'book');
+}
+
+function selectedContentMode() {
+  return document.querySelector('input[name="contentMode"]:checked')?.value || 'complete';
 }
 
 function publisherFor() {
@@ -432,6 +438,7 @@ async function createFromWizard() {
     creatorLicenseName: $('wizCreatorName').value,
     creatorLicenseUrl: $('wizCreatorUrl').value,
     creatorLicenseText: $('wizCreatorText').value,
+    contentMode: selectedContentMode(),
     inputName: wiz.item ? `web:${wiz.item.source}` : (wiz.fileKind === 'epub' ? 'epub upload' : 'web text'),
   };
 
@@ -442,8 +449,14 @@ async function createFromWizard() {
     state.project = project;
     await refreshProjects();
     await loadStructure();
-    toast('工程已创建，先核对结构');
-    document.querySelector('#tabs button[data-tab="structure"]').click();
+    if (payload.contentMode === 'readable') {
+      await autoPack('readable', project);
+      document.querySelector('#tabs button[data-tab="pack"]').click();
+      toast('可读版工程已建好，包已生成');
+    } else {
+      toast('工程已创建，先核对结构');
+      document.querySelector('#tabs button[data-tab="structure"]').click();
+    }
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -487,6 +500,7 @@ $('wizMetaResults').addEventListener('click', (event) => {
   if (!item) return;
   if (!$('wizTitleEn').value.trim()) $('wizTitleEn').value = item.title || '';
   if (!$('wizAuthor').value.trim()) $('wizAuthor').value = (item.authors || []).join(', ');
+  $('wizMetaHint').textContent = `已从 ${item.source === 'wikidata' ? 'Wikidata' : 'OpenLibrary'} 带入书目，可直接修改。`;
   toast('已填入书目信息，可继续修改');
 });
 
@@ -556,9 +570,15 @@ async function loadProject() {
       `书名：${data.title?.zh || ''} / ${data.title?.en || ''}`,
       `等级：${data.level} · ${data.wordCount} 词 · ${data.totalUnits} 个单元`,
       `完整度：${data.completeUnits}/${data.totalUnits}（${data.contentStatus}）`,
+      `制作方式：${data.contentMode === 'readable' ? '只要能读' : '完整版'}`,
       data.package?.exists ? `包：${(data.package.sizeBytes / 1024).toFixed(1)} KB，已生成` : '包：尚未生成',
       data.gaps.length ? `缺口单元：${data.gaps.length}` : '缺口：无',
     ].join('\n');
+    const readable = data.contentMode === 'readable';
+    $('modeBanner').classList.toggle('hidden', !readable);
+    $('modeBanner').textContent = readable
+      ? '这是「只要能读」工程：不需要生成学习内容，直接到打包页生成 .pagelence。'
+      : '';
   } catch (error) {
     $('projectStatus').textContent = error.message;
   }
@@ -611,6 +631,7 @@ $('saveConfig').addEventListener('click', async () => {
         baseUrl: $('cfgBaseUrl').value.trim(),
         model: $('cfgModel').value.trim(),
         apiKey: $('cfgKey').value.trim(),
+        proxy: $('cfgProxy').value.trim(),
       },
     });
     $('cfgKey').value = '';
@@ -630,6 +651,7 @@ $('startJob').addEventListener('click', async () => {
         baseUrl: $('cfgBaseUrl').value.trim(),
         model: $('cfgModel').value.trim(),
         apiKey: $('cfgKey').value.trim(),
+        proxy: $('cfgProxy').value.trim(),
       },
     });
     $('cfgKey').value = '';
@@ -778,6 +800,7 @@ $('regenUnit').addEventListener('click', async () => {
         baseUrl: $('cfgBaseUrl').value.trim(),
         model: $('cfgModel').value.trim(),
         apiKey: $('cfgKey').value.trim(),
+        proxy: $('cfgProxy').value.trim(),
       },
     });
     $('cfgKey').value = '';
@@ -811,20 +834,31 @@ $('shareButton').addEventListener('click', async () => {
 
 /* ---------- pack ---------- */
 
+function renderPackResult(result) {
+  $('packResult').innerHTML = `
+    <div class="notice">已生成：<code>${esc(result.package)}</code><br>
+    ${(result.sizeBytes / 1024).toFixed(1)} KB · sha256 <code>${esc(result.sha256)}</code></div>
+    <button id="downloadPack" class="primary">下载 .pagelence</button>`;
+  $('downloadPack').addEventListener('click', downloadPack);
+}
+
+async function autoPack(minStatus = 'complete', project = null) {
+  const target = project || state.project;
+  if (!target) throw new Error('先选择工程');
+  const result = await api('/api/pack', {
+    method: 'POST',
+    body: { project: target, minStatus },
+  });
+  renderPackResult(result);
+  await loadProject();
+  return result;
+}
+
 $('packButton').addEventListener('click', async () => {
   if (!state.project) { toast('先选择工程', true); return; }
   try {
-    const result = await api('/api/pack', {
-      method: 'POST',
-      body: { project: state.project, minStatus: $('packMin').value },
-    });
-    $('packResult').innerHTML = `
-      <div class="notice">已生成：<code>${esc(result.package)}</code><br>
-      ${(result.sizeBytes / 1024).toFixed(1)} KB · sha256 <code>${esc(result.sha256)}</code></div>
-      <button id="downloadPack" class="primary">下载 .pagelence</button>`;
-    $('downloadPack').addEventListener('click', downloadPack);
+    await autoPack($('packMin').value, state.project);
     toast('打包完成');
-    loadProject();
   } catch (error) {
     $('packResult').innerHTML = `<div class="notice warn">${esc(error.message)}</div>`;
   }

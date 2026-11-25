@@ -22,6 +22,7 @@ class ProviderConfig:
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-4o-mini"
     api_key: str = ""
+    proxy: str = ""
 
     def is_local(self) -> bool:
         host = (urlparse(self.base_url).hostname or "").lower()
@@ -37,7 +38,12 @@ class ProviderConfig:
         return True, ""
 
     def public(self) -> dict:
-        return {"baseUrl": self.base_url, "model": self.model, "hasKey": bool(self.api_key)}
+        return {
+            "baseUrl": self.base_url,
+            "model": self.model,
+            "hasKey": bool(self.api_key),
+            "proxy": self.proxy,
+        }
 
 
 def load_config(path: Path | None = None) -> ProviderConfig:
@@ -50,13 +56,19 @@ def load_config(path: Path | None = None) -> ProviderConfig:
         base_url=str(data.get("baseUrl") or ProviderConfig.base_url),
         model=str(data.get("model") or ProviderConfig.model),
         api_key=str(data.get("apiKey") or ""),
+        proxy=str(data.get("proxy") or ""),
     )
 
 
 def save_config(config: ProviderConfig, path: Path | None = None) -> Path:
     path = path or CONFIG_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"baseUrl": config.base_url, "model": config.model, "apiKey": config.api_key}
+    payload = {
+        "baseUrl": config.base_url,
+        "model": config.model,
+        "apiKey": config.api_key,
+        "proxy": config.proxy,
+    }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     try:
         os.chmod(path, 0o600)

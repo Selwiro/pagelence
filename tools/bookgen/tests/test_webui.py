@@ -114,7 +114,7 @@ class WebUITest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn("secret-key", body.decode())
         status, body = self.request("/api/config")
-        self.assertEqual(json.loads(body), {"baseUrl": "https://example.invalid/v1", "model": "test-model", "hasKey": True})
+        self.assertEqual(json.loads(body), {"baseUrl": "https://example.invalid/v1", "model": "test-model", "hasKey": True, "proxy": ""})
         mode = oct(self.config_path.stat().st_mode & 0o777)
         self.assertEqual(mode, "0o600")
 

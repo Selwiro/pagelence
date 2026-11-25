@@ -16,18 +16,19 @@
 ./bookgen serve
 ```
 
-macOS 也可以双击 `start.command`。浏览器打开 <http://127.0.0.1:8765>。导入页是五步引导：
+macOS 也可以双击 `start.command`。浏览器打开 <http://127.0.0.1:8765>。页面顶部是模型接口与代理（只做可读包可留空）；
+导入页是五步引导：
 
 1. **选类型**：公版书 / 非公版出版物 / 非出版物。
 2. **选来源**：
-   - 公版书：搜索 Gutenberg、Standard Ebooks、维基文库；Gutenberg 与维基文库可直接取正文，
-     Standard Ebooks 需打开页面手动下载 EPUB 再上传。
+   - 公版书：搜索 Gutenberg、Internet Archive、Standard Ebooks、维基文库；Gutenberg、
+     Internet Archive 与维基文库可直接取正文，Standard Ebooks 需打开页面手动下载 EPUB 再上传。
    - 非公版出版物：只上传你自备的 EPUB，不从网络取正文；可查 OpenLibrary 补书目。
    - 非出版物：上传 TXT / Markdown / EPUB，信息自己填。
 3. **书目**：书名、作者、分类、简介。
 4. **权利与等级**：制作者、书籍包许可（CC / 保留所有权利 / 自定义）、原书权利
    （公版地区 / 已获授权 / 自用 / 原创 / 自定义）、等级（可自动评估或手选）。
-5. **创建**，然后到「打包」页选 `readable` 直接出包。
+5. **创建**。选「只要能读」会直接打包并跳到打包页；选「完整版」则到「生成」页补内容。
 
 不填 API key 也能用「可读包」；要句译、导读、测验、语法，才需要 API（OpenAI-compatible，
 或本地 Ollama）。
@@ -55,6 +56,12 @@ macOS 也可以双击 `start.command`。浏览器打开 <http://127.0.0.1:8765>�
 > 把 input 里的书做成 B1 书籍包，署我的名字。
 
 Agent 会读 `AGENTS.md`，问你等级、权利、署名三件事，然后自己跑完。
+
+## 网站打不开
+
+在页面顶部的「代理」里填 HTTP 代理（例如 `http://127.0.0.1:7890`），保存后再搜索。
+Gutenberg 不可达时用 Internet Archive 的对应条目；OpenLibrary 不可达时书目查询会自动回退
+Wikidata。
 
 ## 边界
 

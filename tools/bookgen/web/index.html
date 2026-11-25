@@ -33,6 +33,27 @@
 
   <main>
     <section id="tab-import" class="tab active">
+      <div class="card api-card">
+        <div class="row between">
+          <h2>模型接口（可选）</h2>
+          <span id="keyState" class="muted"></span>
+        </div>
+        <p class="muted">生成句译、导读、测验、语法和 AI 等级判定需要它；只做可读包可以留空。
+          Key 只存本机 <code>~/.pagelence/config.json</code>（0600），不会进书籍包。</p>
+        <div class="row">
+          <label>Base URL <input id="cfgBaseUrl" placeholder="https://api.openai.com/v1"></label>
+          <label>模型 <input id="cfgModel" placeholder="gpt-4o-mini"></label>
+        </div>
+        <div class="row">
+          <label>API Key <input id="cfgKey" type="password" placeholder="留空则沿用已保存的 key"></label>
+          <label>代理（可选） <input id="cfgProxy" placeholder="http://127.0.0.1:7890"></label>
+        </div>
+        <div class="row">
+          <button id="saveConfig" class="ghost">保存设置</button>
+          <span class="muted">本地 Ollama 示例：<code>http://127.0.0.1:11434/v1</code>，key 可留空。</span>
+        </div>
+      </div>
+
       <div class="wizard">
         <ol class="wizard-steps" id="wizardSteps">
           <li class="active" data-step="type">1 类型</li>
@@ -59,6 +80,17 @@
               <span>文章、讲义、自写文本等。上传文件，所有信息自己填。</span>
             </button>
           </div>
+          <h3>制作方式</h3>
+          <div class="mode-grid">
+            <label class="mode">
+              <input type="radio" name="contentMode" value="complete" checked>
+              <span><strong>完整版</strong>生成句译、导读、测验与语法；需要模型接口，耗时较长。</span>
+            </label>
+            <label class="mode">
+              <input type="radio" name="contentMode" value="readable">
+              <span><strong>只要能读</strong>只分章、分单元、切句；建好直接打包，不再生成学习内容。</span>
+            </label>
+          </div>
         </div>
 
         <div class="card wizard-panel hidden" data-panel="source">
@@ -75,6 +107,7 @@
             <div class="chips" id="wizSources">
               <button type="button" class="chip active" data-source="all">全部</button>
               <button type="button" class="chip" data-source="gutenberg">Gutenberg</button>
+              <button type="button" class="chip" data-source="internetarchive">Internet Archive</button>
               <button type="button" class="chip" data-source="standardebooks">Standard Ebooks</button>
               <button type="button" class="chip" data-source="wikisource">维基文库</button>
             </div>
@@ -116,6 +149,7 @@
         <div class="card wizard-panel hidden" data-panel="meta">
           <h2>书目信息</h2>
           <p class="muted">公版与出版物会自动带入一部分；都可以改。中文书名留空时用英文书名。</p>
+          <div id="wizMetaHint" class="muted"></div>
           <div class="row">
             <label>书名（英文） <input id="wizTitleEn" placeholder="Alice's Adventures in Wonderland"></label>
             <label>书名（中文） <input id="wizTitleZh" placeholder="爱丽丝漫游仙境记"></label>
@@ -210,20 +244,9 @@
     <section id="tab-generate" class="tab">
       <div class="grid two">
         <div class="card">
-          <h2>模型接口</h2>
-          <p class="muted">OpenAI-compatible。本地 Ollama 示例：<code>http://127.0.0.1:11434/v1</code>，key 可留空。</p>
-          <label>Base URL <input id="cfgBaseUrl" placeholder="https://api.openai.com/v1"></label>
-          <label>模型 <input id="cfgModel" placeholder="gpt-4o-mini"></label>
-          <label>API Key <input id="cfgKey" type="password" placeholder="留空则沿用已保存的 key"></label>
-          <div class="row">
-            <button id="saveConfig" class="ghost">保存设置</button>
-            <span id="keyState" class="muted"></span>
-          </div>
-          <div class="notice">Key 只存在本机 <code>~/.pagelence/config.json</code>（0600），不会进书籍包。</div>
-        </div>
-
-        <div class="card">
           <h2>生成学习内容</h2>
+          <div id="modeBanner" class="notice warn hidden"></div>
+          <p class="muted">接口在「导入」页顶部设置；这里只管生成。</p>
           <label>范围
             <select id="genMode">
               <option value="gaps">只补缺口（推荐）</option>

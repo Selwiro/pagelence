@@ -17,7 +17,8 @@ from . import lookup
 
 STANDARD_EBOOKS = "https://standardebooks.org/ebooks"
 WIKISOURCE_API = "https://en.wikisource.org/w/api.php"
-SOURCES = ("all", "gutenberg", "standardebooks", "wikisource")
+INTERNET_ARCHIVE = "https://archive.org"
+SOURCES = ("all", "gutenberg", "internetarchive", "standardebooks", "wikisource")
 
 _ITEM = re.compile(r'<li typeof="schema:Book" about="([^"]+)">(.*?)</li>', re.S)
 _TITLE = re.compile(r'<span property="schema:name">([^<]+)</span>', re.S)
@@ -71,6 +72,81 @@ def parse_standard_ebooks(page: str) -> list[dict]:
             "note": "请打开 Standard Ebooks 页面手动下载 EPUB，再回到这里上传。",
         })
     return books
+
+
+def parse_internet_archive(payload: dict) -> list[dict]:
+    books = []
+    for doc in ((payload.get("response") or {}).get("docs") or []):
+        identifier = doc.get("identifier")
+        if not identifier:
+            continue
+        creator = doc.get("creator")
+        if isinstance(creator, list):
+            authors = [str(name) for name in creator if name]
+        else:
+            authors = [str(creator)] if creator else []
+        title = doc.get("title")
+        if isinstance(title, list):
+            title = title[0] if title else identifier
+        books.append({
+            "source": "internetarchive",
+            "id": identifier,
+            "title": title or identifier,
+            "authors": authors,
+            "year": doc.get("year"),
+            "pageUrl": f"https://archive.org/details/{identifier}",
+            "downloadUrl": None,
+            "format": "text",
+            "license": {
+                "type": "public-domain",
+                "publicDomain": ["US"],
+                "note": "Internet Archive 条目；公版状态以条目页为准，建包前请确认。",
+            },
+            "note": "Internet Archive OCR 文本；会自动挑选条目里的 .txt。",
+        })
+    return books
+
+
+def search_internet_archive(query: str, fetcher=lookup.get_json) -> list[dict]:
+    from urllib.parse import urlencode
+
+    params = {
+        "q": f"title:({query.strip()}) AND mediatype:texts",
+        "fl[]": ["identifier", "title", "creator", "year", "downloads"],
+        "rows": "8",
+        "page": "1",
+        "output": "json",
+        "sort[]": "downloads desc",
+    }
+    url = f"{INTERNET_ARCHIVE}/advancedsearch.php?" + urlencode(params, doseq=True)
+    return parse_internet_archive(fetcher(url))
+
+
+def fetch_internet_archive(identifier: str, fetcher_json=lookup.get_json, fetcher_bytes=lookup.get_bytes) -> dict:
+    from urllib.parse import quote
+
+    meta = fetcher_json(f"{INTERNET_ARCHIVE}/metadata/{quote(identifier)}")
+    files = meta.get("files") or []
+    texts = [
+        item for item in files
+        if str(item.get("name") or "").lower().endswith(".txt")
+        and not str(item.get("name") or "").startswith("__")
+    ]
+    if not texts:
+        raise ValueError("Internet Archive 条目没有可用的 .txt 全文")
+    preferred = next((item for item in texts if item["name"].lower().endswith("_djvu.txt")), None)
+    if not preferred:
+        preferred = max(texts, key=lambda item: int(item.get("size") or 0))
+    name = preferred["name"]
+    data = fetcher_bytes(f"{INTERNET_ARCHIVE}/download/{quote(identifier)}/{quote(name)}")
+    text = data.decode("utf-8", "replace")
+    if len(text) < 1000:
+        raise ValueError("Internet Archive 下载到的文本太短，可能不是全书")
+    return {
+        "format": "text",
+        "text": text,
+        "warning": f"Internet Archive OCR 文本（{name}）；可能有识别错误，建好后请在结构页核对。",
+    }
 
 
 def search_standard_ebooks(query: str, fetcher=lookup._open) -> list[dict]:
@@ -290,6 +366,8 @@ def fetch_source(item: dict) -> dict:
             "Standard Ebooks 不允许脚本直接下载；请打开页面手动下载 EPUB，"
             "再回到这里用「上传书籍文件」继续"
         )
+    if source == "internetarchive":
+        return fetch_internet_archive(item["id"])
     if source == "wikisource":
         return fetch_wikisource(item["title"])
     raise ValueError(f"unknown source {source!r}")
@@ -313,6 +391,7 @@ def search_all(query: str, source: str = "all") -> dict:
             errors.append({"source": name, "message": str(error)})
 
     run("gutenberg", lookup.search_public_domain)
+    run("internetarchive", search_internet_archive)
     run("standardebooks", search_standard_ebooks)
     run("wikisource", search_wikisource)
     return {"results": results, "errors": errors}

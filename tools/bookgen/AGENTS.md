@@ -41,6 +41,11 @@
   --title-en "..." --title-zh "..." --author "..." --creator "..." \
   --level B1 --license-type personal-use --license-note "自备文本，仅限个人使用。" --json
 
+# 用户只要「能读」时：加 --content-mode readable，next 会直接打包
+./bookgen init books/readable --from input/book.txt --title-en "..." \
+  --level B1 --license-type personal-use --license-note "自备文本，仅限个人使用。" \
+  --content-mode readable --json
+
 ./bookgen next books/harbour --json
 ./bookgen apply books/harbour
 ./bookgen gaps books/harbour --json          # 还差什么
@@ -81,13 +86,14 @@
 
 ## 只有书名
 
-- 只查公版来源（Project Gutenberg / Gutendex、Wikisource、Faded Page、Standard Ebooks）；
-  找到后下载纯文本，按 `public-domain` 制作，记录来源 URL 与版本。
-- 非公版书名：不要下载正文。告诉用户「请提供文本或授权」；可以用 Google Books /
-  OpenLibrary 查作者、年份、简介，帮用户确认是哪一本。
+- 只查公版来源（Project Gutenberg / Gutendex、Internet Archive、Standard Ebooks、Wikisource、
+  Faded Page）；找到后取纯文本或 EPUB，按 `public-domain` 制作，记录来源 URL 与版本。
+  Gutenberg 打不开时用 Internet Archive 的对应条目。
+- 非公版书名：不要下载正文。告诉用户「请提供文本或授权」；可以用 OpenLibrary
+  （不可达时自动回退 Wikidata）查作者、年份、简介，帮用户确认是哪一本。
 - 书名 + 用户文本：正文用用户的，书名/作者/简介可查元数据补全，**不要覆盖正文**。
 
 ## 隐私
 
 `personal-use` 的书在交给云端 Agent 时，文本会发给该 Agent 的服务方。主动提醒用户；
-在意的话用本地模型或 WebUI（M2）。
+在意的话用本地模型或 WebUI。

@@ -46,6 +46,19 @@ class NetworkError(RuntimeError):
     pass
 
 
+_PROXY: str | None = None
+
+
+def set_proxy(url: str | None) -> None:
+    """Set an HTTP proxy for every source adapter; empty string clears it."""
+    global _PROXY
+    _PROXY = (url or "").strip() or None
+
+
+def get_proxy() -> str | None:
+    return _PROXY or os.environ.get("BOOKGEN_PROXY") or None
+
+
 def _ssl_context() -> ssl.SSLContext:
     candidates = []
     if os.environ.get("SSL_CERT_FILE"):
@@ -74,20 +87,34 @@ def _curl(url: str, timeout: int) -> bytes:
             "系统没有可用的 CA 证书，也没有 curl。请设置 SSL_CERT_FILE，"
             "或运行 Python 的 Install Certificates.command。"
         )
-    result = subprocess.run(
-        [curl, "-fsSL", "--proto", "=https", "--max-time", str(timeout), url],
-        capture_output=True,
-    )
+    command = [curl, "-fsSL", "--proto", "=https", "--max-time", str(timeout)]
+    if get_proxy():
+        command += ["--proxy", get_proxy()]
+    command.append(url)
+    result = subprocess.run(command, capture_output=True)
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()[:240]
         raise NetworkError(f"下载失败：{detail or f'curl exited {result.returncode}'}")
     return result.stdout
 
 
+def _opener(context: ssl.SSLContext):
+    handlers = [urllib.request.HTTPSHandler(context=context)]
+    proxy = get_proxy()
+    if proxy:
+        handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    return urllib.request.build_opener(*handlers)
+
+
 def _open(url: str, timeout: int = 20) -> bytes:
     request = urllib.request.Request(url, headers=HEADERS)
+    context = _ssl_context()
     try:
-        with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as response:
+        if get_proxy():
+            response = _opener(context).open(request, timeout=timeout)
+        else:
+            response = urllib.request.urlopen(request, timeout=timeout, context=context)
+        with response:
             return response.read()
     except urllib.error.HTTPError as error:
         raise NetworkError(f"请求失败（HTTP {error.code}）：{url}") from error
@@ -278,10 +305,13 @@ def search_metadata(query: str, fetcher=None) -> list[dict]:
     try:
         return parse_openlibrary(fetcher(url))
     except (NetworkError, ValueError) as error:
-        results = search_wikidata(query, fetcher)
+        try:
+            results = search_wikidata(query, fetcher)
+        except NetworkError as fallback_error:
+            raise NetworkError(f"OpenLibrary 不可用（{error}）；Wikidata 也不可用（{fallback_error}）") from fallback_error
         if results:
             return results
-        raise NetworkError(f"OpenLibrary 与 Wikidata 都不可用：{error}") from error
+        raise NetworkError(f"OpenLibrary 与 Wikidata 都没有结果（{error}）") from error
 
 
 def fetch_public_domain(book_id: int, out, fetcher_json=get_json, fetcher_bytes=get_bytes) -> dict:

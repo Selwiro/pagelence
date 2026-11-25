@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,9 +11,12 @@ TOOLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TOOLS))
 
 from bookgen import webui  # noqa: E402
+from bookgen.config import ProviderConfig, load_config, save_config  # noqa: E402
 from bookgen.readability import recommend  # noqa: E402
 from bookgen.sources import (  # noqa: E402
     clean_wikisource_text,
+    fetch_internet_archive,
+    parse_internet_archive,
     parse_standard_ebooks,
     parse_wikisource,
 )
@@ -70,6 +74,43 @@ class SourceTest(unittest.TestCase):
         ])
         cleaned = clean_wikisource_text(raw, "Alice's Adventures in Wonderland (1866)")
         self.assertEqual(cleaned, "Alice was beginning to get very tired.")
+
+
+class InternetArchiveTest(unittest.TestCase):
+    def test_parse_search_results(self):
+        payload = {"response": {"docs": [{
+            "identifier": "alice123", "title": "Alice in Wonderland",
+            "creator": ["Carroll, Lewis"], "year": 1865,
+        }]}}
+        books = parse_internet_archive(payload)
+        self.assertEqual(books[0]["source"], "internetarchive")
+        self.assertEqual(books[0]["id"], "alice123")
+        self.assertEqual(books[0]["authors"], ["Carroll, Lewis"])
+
+    def test_fetch_prefers_djvu_text(self):
+        meta = {"files": [
+            {"name": "alice123_meta.xml", "size": "10"},
+            {"name": "alice123_djvu.txt", "size": "900"},
+            {"name": "other.txt", "size": "5000"},
+        ]}
+        seen = []
+
+        def fetcher_bytes(url):
+            seen.append(url)
+            return b"Alice was beginning to get very tired. " * 40
+
+        result = fetch_internet_archive("alice123", fetcher_json=lambda _url: meta, fetcher_bytes=fetcher_bytes)
+        self.assertIn("_djvu.txt", seen[0])
+        self.assertEqual(result["format"], "text")
+        self.assertIn("Alice", result["text"])
+
+
+class ConfigProxyTest(unittest.TestCase):
+    def test_proxy_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            save_config(ProviderConfig(proxy="http://127.0.0.1:7890"), path)
+            self.assertEqual(load_config(path).proxy, "http://127.0.0.1:7890")
 
 
 class ReadabilityTest(unittest.TestCase):

@@ -125,6 +125,7 @@ def cmd_init(args) -> int:
         book_id=args.book_id or "",
         chapters=chapters,
         input_sha256=input_sha,
+        content_mode=args.content_mode,
         force=args.force,
     )
     result["next"] = "bookgen next"
@@ -302,16 +303,19 @@ def cmd_next(args) -> int:
         }, True)
         return 0
 
+    mode = args.mode
+    if mode == "complete" and meta.get("contentMode") == "readable":
+        mode = "readable"
     report = gap_report(project, grammar)
     pending = [unit for unit in report["units"] if unit["gaps"]]
     progress = {"completeUnits": report["completeUnits"], "totalUnits": report["totalUnits"]}
 
-    if args.mode == "readable" or not pending:
+    if mode == "readable" or not pending:
         book, manifest, errors, warnings = _build(project, grammar)
         if errors:
             _print({"action": "error", "errors": errors, "warnings": warnings}, True)
             return 1
-        minimum = args.min_status or ("readable" if args.mode == "readable" else "complete")
+        minimum = args.min_status or ("readable" if mode == "readable" else "complete")
         if STATUS_ORDER[manifest["contentStatus"]] < STATUS_ORDER[minimum]:
             _print({
                 "action": "review",
@@ -429,7 +433,8 @@ def cmd_lookup(args) -> int:
 
     if args.metadata:
         results = search_metadata(args.query)
-        _print({"ok": True, "source": "openlibrary", "results": results}, True)
+        source = results[0]["source"] if results else "openlibrary"
+        _print({"ok": True, "source": source, "results": results}, True)
         return 0
     results = search_public_domain(args.query)
     _print({
@@ -496,6 +501,8 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--description-zh")
     init.add_argument("--description-en")
     init.add_argument("--category", default="other", choices=sorted(CATEGORIES))
+    init.add_argument("--content-mode", choices=("complete", "readable"), default="complete",
+                      help="complete generates study content; readable only structures the text")
     init.add_argument("--force", action="store_true")
     init.set_defaults(func=cmd_init)
 
@@ -590,6 +597,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    from .config import load_config
+    from .lookup import set_proxy
+
+    set_proxy(load_config().proxy)
     try:
         return args.func(args)
     except (ValueError, KeyError, OSError, RuntimeError) as error:

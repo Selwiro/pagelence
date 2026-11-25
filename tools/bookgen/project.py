@@ -223,6 +223,7 @@ def new_meta(
     description_en: str,
     source: dict,
     category: dict | None = None,
+    content_mode: str = "complete",
 ) -> dict:
     return {
         "schemaVersion": 2,
@@ -243,4 +244,5 @@ def new_meta(
         "unitTargetWords": target,
         "unitRanges": None,
         "category": category or CATEGORIES["other"],
+        "contentMode": content_mode if content_mode in {"complete", "readable"} else "complete",
     }

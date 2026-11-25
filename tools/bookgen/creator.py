@@ -32,6 +32,7 @@ def create_project(
     book_id: str = "",
     chapters: list[dict] | None = None,
     input_sha256: str | None = None,
+    content_mode: str = "complete",
     force: bool = False,
 ) -> dict:
     errors = licence_errors(licenses)
@@ -78,6 +79,7 @@ def create_project(
             "note": "由 bookgen 从用户提供的文本生成。",
         },
         category=CATEGORIES.get(category) or CATEGORIES["other"],
+        content_mode=content_mode,
     )
     project.save_meta(meta)
 

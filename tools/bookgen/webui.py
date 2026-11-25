@@ -275,6 +275,9 @@ class BookgenApp:
         self.token = secrets.token_urlsafe(18)
         self.job: GenerationJob | None = None
         self.job_lock = threading.Lock()
+        from . import lookup
+
+        lookup.set_proxy(self.config().proxy)
 
     def config(self) -> ProviderConfig:
         return load_config(self.config_path)
@@ -438,6 +441,7 @@ def make_handler(app: BookgenApp):
                     "author": meta["author"],
                     "level": meta["level"],
                     "contentStatus": meta.get("contentStatus"),
+                    "contentMode": meta.get("contentMode") or "complete",
                     "wordCount": meta.get("wordCount"),
                     "completeUnits": report["completeUnits"],
                     "totalUnits": report["totalUnits"],
@@ -525,7 +529,12 @@ def make_handler(app: BookgenApp):
                     config.api_key = str(payload["apiKey"]).strip()
                 if payload.get("clearKey"):
                     config.api_key = ""
+                if payload.get("proxy") is not None:
+                    config.proxy = str(payload.get("proxy") or "").strip()
                 save_config(config, app.config_path)
+                from . import lookup
+
+                lookup.set_proxy(config.proxy)
                 self._json({"ok": True, "config": config.public()})
                 return
             if path == "/api/init":
@@ -569,6 +578,7 @@ def make_handler(app: BookgenApp):
                     input_name=input_name,
                     chapters=chapters,
                     input_sha256=input_sha,
+                    content_mode=str(payload.get("contentMode") or "complete"),
                 )
                 self._json(result)
                 return

@@ -245,6 +245,25 @@ class LoopTest(unittest.TestCase):
             second = run(["pack", str(root), "--min-status", "complete"])[1]
             self.assertEqual(first["sha256"], second["sha256"])
 
+    def test_readable_content_mode_is_stored_and_auto_packs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "book"
+            text_path = write_text(Path(tmp), sample_text())
+            code, data, raw = run([
+                "init", str(root), "--from", str(text_path),
+                "--title-en", "Readable Book", "--title-zh", "可读版",
+                "--author", "T", "--creator", "T", "--level", "A2",
+                "--license-type", "personal-use", "--license-note", "自备文本，仅限个人使用。",
+                "--content-mode", "readable", "--json",
+            ])
+            self.assertEqual(code, 0, raw)
+            meta = json.loads((root / "meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["contentMode"], "readable")
+            code, result, raw = run(["next", str(root), "--no-dictionary"])
+            self.assertEqual(code, 0, raw)
+            self.assertEqual(result["action"], "done")
+            self.assertEqual(result["contentStatus"], "skeleton")
+
     def test_readable_mode_packs_without_learning_content(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "book"
