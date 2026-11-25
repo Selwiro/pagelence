@@ -28,7 +28,8 @@ The harbour was still dark when Mira reached the pier. She carried a lamp. A man
 class LexileTest(unittest.TestCase):
     def test_bands(self):
         self.assertEqual(lexile_level(150), "A1")
-        self.assertEqual(lexile_level(620), "B2")
+        self.assertEqual(lexile_level(620), "B1")
+        self.assertEqual(lexile_level(860), "B2")
         self.assertEqual(lexile_level(1300), "C2")
         self.assertIsNone(lexile_level(None))
 
@@ -66,8 +67,21 @@ class AssessFileTest(unittest.TestCase):
             self.assertEqual(result["title"], "The Pier")
             self.assertEqual(result["stats"]["chapters"], 1)
             self.assertGreater(result["stats"]["words"], 10)
-            self.assertEqual(result["level"]["lexileLevel"], "B2")
+            self.assertEqual(result["level"]["lexileLevel"], "B1")
             self.assertEqual(result["copyright"]["recommended"]["type"], "public-domain")
+
+    def test_all_signals_are_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pier.txt"
+            path.write_text(TEXT * 8, encoding="utf-8")
+            result = assess_file(
+                path, author_death=1950, published=1930,
+                lexile=860, atos=5.1, cefr_label="B1", grade=5,
+            )
+            names = {signal["name"] for signal in result["level"]["signals"]}
+            self.assertTrue({"local", "flesch", "vocabulary", "lexile", "atos", "publisher", "grade"} <= names)
+            self.assertEqual(result["level"]["suggested"], "B1")
+            self.assertIn("B1", result["level"]["note"])
 
     def test_info_command(self):
         with tempfile.TemporaryDirectory() as tmp:

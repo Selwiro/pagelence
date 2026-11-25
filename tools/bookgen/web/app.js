@@ -73,6 +73,9 @@ async function bootstrap() {
   $('wizLevel').innerHTML = '<option value="">请选择，或点自动评估</option>' + Object.entries(data.levels)
     .map(([level, words]) => `<option value="${level}">${level} · 约 ${words} 词/单元</option>`)
     .join('');
+  $('wizCefr').innerHTML = '<option value="">未填</option>' + Object.keys(data.levels)
+    .map((level) => `<option value="${level}">${level}</option>`)
+    .join('');
 
   $('cfgBaseUrl').value = data.config.baseUrl;
   $('cfgModel').value = data.config.model;
@@ -448,12 +451,20 @@ $('wizRecommend').addEventListener('click', async () => {
     const useAI = Boolean(state.bootstrap?.config?.hasKey);
     const data = await api('/api/level', {
       method: 'POST',
-      body: { text: wiz.text, epubBase64: wiz.epubBase64, useAI },
+      body: {
+        text: wiz.text,
+        epubBase64: wiz.epubBase64,
+        useAI,
+        lexile: Number($('wizLexile').value) || null,
+        atos: Number($('wizAtos').value) || null,
+        cefrLabel: $('wizCefr').value || null,
+        grade: Number($('wizGrade').value) || null,
+      },
     });
     wiz.level = data.level;
     $('wizLevel').value = data.level;
     $('wizLevelNote').textContent =
-      `${data.source === 'ai' ? 'AI 判定' : '本地评估'}：${data.reason}${data.note ? '（' + data.note + '）' : ''}`;
+      `${data.source === 'ai' ? 'AI 判定' : '综合评估'}：${data.reason}${data.note ? '（' + data.note + '）' : ''}`;
   } catch (error) {
     $('wizLevelNote').textContent = error.message;
   } finally {

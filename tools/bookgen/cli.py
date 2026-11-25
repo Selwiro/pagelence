@@ -440,6 +440,9 @@ def cmd_info(args) -> int:
         published=args.published,
         regions=regions,
         lexile=args.lexile,
+        atos=args.atos,
+        cefr_label=args.cefr,
+        grade=args.grade,
     )
     _print(result, True)
     return 0
@@ -595,6 +598,9 @@ def build_parser() -> argparse.ArgumentParser:
     info.add_argument("--published", type=int)
     info.add_argument("--region", default="CN,US")
     info.add_argument("--lexile", type=int)
+    info.add_argument("--atos", type=float)
+    info.add_argument("--cefr", help="publisher/graded label, e.g. B1")
+    info.add_argument("--grade", type=float, help="US grade level")
     info.add_argument("--json", action="store_true")
     info.set_defaults(func=cmd_info)
 

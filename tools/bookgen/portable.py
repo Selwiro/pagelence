@@ -57,6 +57,8 @@ def build_portable(out: Path, root: Path | None = None) -> dict:
     for relative, target in (
         ("grammar/grammar-library.json", "content/grammar/grammar-library.json"),
         ("third-party/dictionaries/ecdict.json", "content/third-party/dictionaries/ecdict.json"),
+        ("third-party/word-levels.json", "content/third-party/word-levels.json"),
+        ("third-party/word-frequencies.json", "content/third-party/word-frequencies.json"),
         ("taxonomy.json", "content/taxonomy.json"),
     ):
         source = data_file(relative)

@@ -175,9 +175,16 @@
           </div>
 
           <h3>阅读等级</h3>
+          <p class="muted">能查到的参考值都填上，评估会综合这些信号；留空则只用本地文本特征。</p>
+          <div class="row">
+            <label>Lexile（可选） <input id="wizLexile" type="number" step="1" placeholder="860"></label>
+            <label>ATOS（可选） <input id="wizAtos" type="number" step="0.1" placeholder="5.1"></label>
+            <label>出版社等级（可选） <select id="wizCefr"></select></label>
+            <label>美国年级（可选） <input id="wizGrade" type="number" step="0.1" placeholder="5"></label>
+          </div>
           <div class="row">
             <label>等级 <select id="wizLevel"></select></label>
-            <button id="wizRecommend" class="ghost">自动评估并推荐</button>
+            <button id="wizRecommend" class="ghost">综合评估并推荐</button>
           </div>
           <div id="wizLevelNote" class="muted"></div>
 

@@ -11,18 +11,21 @@
 ./bookgen info --from input/book.epub --json
 ```
 
-它会读文件元数据，给出章节/词数/句数、本地可读性等级，以及版权判断所需字段。
-作者卒年与首版年缺失时，用你的检索工具查，或问用户；然后补全再跑一次：
+它会读文件元数据，给出章节/词数/句数、等级初判，以及版权判断所需字段。
+等级不是只看 Lexile：`info` 会综合本地可读性、Flesch 易读度、CEFR-J 词表覆盖、
+Lexile、ATOS、出版社分级标注与美国年级，逐个信号列出结果和冲突。
+你能查到的值都传进去，查不到就留空：
 
 ```sh
 ./bookgen info --from input/book.epub --author-death 1898 --published 1866 \
-  --region CN,US --lexile 860 --json
+  --region CN,US --lexile 860 --atos 5.1 --cefr B1 --grade 5 --json
 ```
 
 把下面几项**列给用户确认**，不要自己替用户定：
 
 1. 书名、作者、分类；
-2. 等级：本地评估、Lexile 提示（`level.lexileLevel`）与出版方标注可能不同，以用户确认为准；
+2. 等级：`level.suggested` 是加权综合值，`level.signals` 是每个来源的等级；
+   Lexile / ATOS / 出版社标注 / 本地评估不一致时，`level.note` 会写明，以用户确认为准；
 3. 原书权利：`copyright.recommended` 只是依据作者卒年与首版年的建议；
    - 中国大陆：作者卒年 + 50 < 当前年；
    - 美国：首版年 ≤ 当前年 − 96（2026 年即 1930 年及以前）；
@@ -53,7 +56,8 @@
 ## 命令
 
 ```sh
-./bookgen info --from input/book.epub --author-death 1898 --published 1866 --region CN,US --lexile 860 --json
+./bookgen info --from input/book.epub --author-death 1898 --published 1866 \
+  --region CN,US --lexile 860 --atos 5.1 --cefr B1 --grade 5 --json
 
 ./bookgen init books/harbour --from input/book.txt \
   --title-en "..." --title-zh "..." --author "..." --creator "..." \

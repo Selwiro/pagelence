@@ -590,7 +590,8 @@ def make_handler(app: BookgenApp):
                 self._json({"ok": True, "item": item, **result})
                 return
             if path == "/api/level":
-                from .readability import LEVELS, prompt_for, recommend
+                from .assessment import assess_level
+                from .readability import LEVELS, prompt_for
 
                 text = str(payload.get("text") or "")
                 if not text and payload.get("epubBase64"):
@@ -605,7 +606,21 @@ def make_handler(app: BookgenApp):
                     finally:
                         temp_path.unlink(missing_ok=True)
                     text = "\n\n".join(paragraph for chapter in chapters for paragraph in chapter["paragraphs"])
-                result = recommend(text)
+                assessment = assess_level(
+                    text,
+                    lexile=payload.get("lexile"),
+                    atos=payload.get("atos"),
+                    cefr_label=payload.get("cefrLabel"),
+                    grade=payload.get("grade"),
+                )
+                result = {
+                    "level": assessment["suggested"],
+                    "reason": assessment["note"],
+                    "source": assessment["source"],
+                    "confidence": assessment["confidence"],
+                    "signals": assessment["signals"],
+                    "stats": assessment["stats"],
+                }
                 if payload.get("useAI"):
                     provider = app.config()
                     ok, message = provider.usable()
