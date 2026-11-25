@@ -16,7 +16,7 @@
 ./bookgen serve
 ```
 
-浏览器打开 <http://127.0.0.1:8765>。导入页可以：
+macOS 也可以双击 `start.command`。浏览器打开 <http://127.0.0.1:8765>。导入页可以：
 
 - 粘贴文本，或选择 `.txt` / `.md` / `.epub`；
 - 只填书名时，用「只有书名？先查公版」查 Project Gutenberg；

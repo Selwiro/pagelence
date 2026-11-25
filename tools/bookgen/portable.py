@@ -15,7 +15,7 @@ from .paths import data_file, sha256_of
 
 KIT = "bookgen-kit"
 EXCLUDED_DIRS = {"__pycache__", "tests", "books", "input", "dist", ".git"}
-EXCLUDED_FILES = {".gitignore", "AGENTS.md", "README.md", "QUICKSTART.md", "bookgen"}
+EXCLUDED_FILES = {".gitignore", "AGENTS.md", "README.md", "QUICKSTART.md", "bookgen", "start.command"}
 WRAPPER = """#!/usr/bin/env sh
 # Run the kit's bookgen from any working directory: ./bookgen doctor
 exec python3 "$(dirname "$0")/lib/bookgen/__main__.py" "$@"
@@ -40,6 +40,7 @@ def build_portable(out: Path, root: Path | None = None) -> dict:
     root = root or Path(__file__).parent
     entries = _package_files(root)
     entries[f"{KIT}/bookgen"] = WRAPPER.encode("utf-8")
+    entries[f"{KIT}/start.command"] = (root / "start.command").read_bytes()
     entries[f"{KIT}/AGENTS.md"] = (root / "AGENTS.md").read_bytes()
     entries[f"{KIT}/README.md"] = (root / "README.md").read_bytes()
     entries[f"{KIT}/QUICKSTART.md"] = (root / "QUICKSTART.md").read_bytes()
@@ -70,7 +71,7 @@ def build_portable(out: Path, root: Path | None = None) -> dict:
         for name in sorted(entries):
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (0o755 if name == f"{KIT}/bookgen" else 0o644) << 16
+            info.external_attr = (0o755 if name in {f"{KIT}/bookgen", f"{KIT}/start.command"} else 0o644) << 16
             archive.writestr(info, entries[name])
     data = buffer.getvalue()
     out.write_bytes(data)
