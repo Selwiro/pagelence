@@ -90,7 +90,7 @@ fun EinkStoreScreen(
             if (store.installed.isNotEmpty()) {
                 InkSectionLabel(strings.downloadedBooks)
                 store.installed.forEach { book ->
-                    InstalledRow(strings, book, onOpenBook, onRemoveDownloaded)
+                    InstalledRow(strings, book, onOpenBook, onOpenDetail, onRemoveDownloaded)
                     InkDivider()
                 }
             }
@@ -222,16 +222,32 @@ private fun InstalledRow(
     strings: Strings,
     book: InstalledBookUi,
     onOpenBook: (String) -> Unit,
+    onOpenDetail: (String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        InkTextButton(strings.readNow, onClick = { onOpenBook(book.id) })
-        InkListRow(
-            title = book.title,
-            subtitle = "${book.units} · ${book.sourceName}",
-            modifier = Modifier.weight(1f),
-        )
-        InkTextButton(strings.delete, onClick = { onRemove(book.id) })
+    val colors = LocalInkColors.current
+    val typography = LocalInkTypography.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        InkText(book.title, style = typography.title, maxLines = 2)
+        Spacer(Modifier.height(4.dp))
+        val meta = listOfNotNull(
+            book.author,
+            book.level,
+            strings.unitCount.format(book.units),
+            book.sourceName,
+            if (book.finished) strings.shelfFinished else null,
+        ).joinToString(" · ")
+        InkText(meta, style = typography.caption, color = colors.inkMuted)
+        Spacer(Modifier.height(8.dp))
+        Row {
+            InkButton(
+                label = if (book.finished) strings.readAgain else strings.readNow,
+                onClick = { onOpenBook(book.id) },
+                primary = true,
+            )
+            InkTextButton(strings.details, onClick = { onOpenDetail(book.id) })
+            InkTextButton(strings.delete, onClick = { onRemove(book.id) })
+        }
     }
 }
 

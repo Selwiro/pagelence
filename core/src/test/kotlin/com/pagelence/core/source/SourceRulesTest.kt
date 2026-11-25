@@ -321,6 +321,8 @@ class SourceRulesTest {
         val bookDir = root.resolve("downloaded/books/alice")
         assertTrue(bookDir.resolve("manifest.json").toFile().exists())
         assertTrue(bookDir.resolve("LICENSE-SOURCE.txt").toFile().exists())
+        // The store and shelf read the outline instead of parsing book.json.
+        assertTrue(bookDir.resolve("outline.json").toFile().exists())
 
         val index = PagelenceJson.decodeFromString<ContentManifest>(
             root.resolve("downloaded/books-index.json").readText(),

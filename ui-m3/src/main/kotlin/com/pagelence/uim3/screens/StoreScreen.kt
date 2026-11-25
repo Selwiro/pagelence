@@ -55,6 +55,7 @@ import com.pagelence.uim3.components.MetaChip
 import com.pagelence.uim3.components.PageTopBar
 import com.pagelence.uim3.components.SectionLabel
 import com.pagelence.uim3.model.BuiltInBookUi
+import com.pagelence.uim3.model.InstalledBookUi
 import com.pagelence.uim3.model.StoreBookUi
 import com.pagelence.uim3.model.StoreSourceUi
 import com.pagelence.uim3.model.StoreUiState
@@ -235,28 +236,13 @@ fun StoreScreen(
             if (state.installed.isNotEmpty()) {
                 item(key = "installed-title") { SectionLabel(strings.storeInstalledTitle) }
                 items(state.installed, key = { "installed-${it.id}" }) { installed ->
-                    OutlinedCard(
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth().clickable { onOpenDetail(installed.id) },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(installed.title, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "${strings.unitCountText(installed.units)} · ${installed.sourceName}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            TextButton(onClick = { onOpenBook(installed.id) }) { Text(strings.readNow) }
-                            IconButton(onClick = { onRemoveDownloaded(installed.id) }) {
-                                Icon(Icons.Filled.Close, contentDescription = strings.storeRemove)
-                            }
-                        }
-                    }
+                    InstalledBookCard(
+                        strings = strings,
+                        book = installed,
+                        onRead = { onOpenBook(installed.id) },
+                        onOpenDetail = { onOpenDetail(installed.id) },
+                        onRemove = { onRemoveDownloaded(installed.id) },
+                    )
                 }
             }
 
@@ -445,6 +431,88 @@ private fun BuiltInBookCard(
                     Button(onClick = onRead) {
                         Text(if (book.finished) strings.readAgain else strings.readNow)
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * An imported/downloaded book reads as the same card as a built-in one: cover,
+ * title, author, level/source badges, summary and a read button. The remove
+ * action stays on the card so a download can be cleaned up from the store.
+ */
+@Composable
+private fun InstalledBookCard(
+    strings: Strings,
+    book: InstalledBookUi,
+    onRead: () -> Unit,
+    onOpenDetail: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    ElevatedCard(
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenDetail),
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Row {
+                BookCover(
+                    title = book.coverTitle,
+                    author = book.author,
+                    seed = book.id,
+                    monogram = book.monogram,
+                    cover = rememberCoverPainter(book.coverPath),
+                    modifier = Modifier.width(64.dp),
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        book.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    book.author?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        book.level?.let { MetaChip(it) }
+                        MetaChip(book.sourceName)
+                        if (book.finished) MetaChip(strings.shelfFinished)
+                    }
+                }
+            }
+            book.description?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    strings.unitCountText(book.units),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Filled.Close, contentDescription = strings.storeRemove)
+                }
+                Spacer(Modifier.width(4.dp))
+                Button(onClick = onRead) {
+                    Text(if (book.finished) strings.readAgain else strings.readNow)
                 }
             }
         }

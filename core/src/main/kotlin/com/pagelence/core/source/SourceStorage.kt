@@ -4,6 +4,7 @@ import com.pagelence.core.content.Book
 import com.pagelence.core.content.BookSummary
 import com.pagelence.core.content.ContentIndex
 import com.pagelence.core.content.ContentManifest
+import com.pagelence.core.content.ContentOutline
 import com.pagelence.core.content.LocalizedText
 import com.pagelence.core.content.PagelenceJson
 import java.nio.file.Files
@@ -46,6 +47,7 @@ class SourceStore(private val file: Path) {
  * downloaded/
  *   books-index.json       generated: books[] with size/sha256/stats + manifest facts
  *   books/<bookId>/book.json
+ *   books/<bookId>/outline.json            generated: startup index (title/author/units)
  *   books/<bookId>/manifest.json            the package manifest (format 2)
  *   books/<bookId>/LICENSE-SOURCE.txt       optional, from licenses.source
  *   books/<bookId>/LICENSE-CREATOR.txt      optional, from licenses.creator
@@ -136,8 +138,19 @@ class DownloadedBooks(private val root: Path) {
     }
 
     private fun summarize(book: Book, bookId: String): BookSummary {
-        val stats = ContentIndex(book).stats()
+        val index = ContentIndex(book)
+        val stats = index.stats()
         val dir = booksDir.resolve(bookId)
+        // Packages ship only `book.json`; derive the small startup outline here
+        // so an imported book gets the same shelf/store card as a shipped one
+        // without parsing its body again on every cold start.
+        val outlineFile = dir.resolve("outline.json")
+        if (!outlineFile.exists()) {
+            outlineFile.writeText(
+                PagelenceJson.encodeToString(ContentOutline.serializer(), ContentOutline.from(index)),
+                Charsets.UTF_8,
+            )
+        }
         val path = dir.resolve("book.json")
         val bytes = Files.readAllBytes(path)
         // Package format 2 stores the manifest next to the book; the shelf and

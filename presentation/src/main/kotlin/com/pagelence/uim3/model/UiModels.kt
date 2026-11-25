@@ -174,11 +174,24 @@ data class StoreSourceUi(
     val enabled: Boolean,
 )
 
+/**
+ * One imported/downloaded book in the store's 已下载 section. Carries the same
+ * identity fields as [BuiltInBookUi] so both render the same card.
+ */
 data class InstalledBookUi(
     val id: String,
     val title: String,
     val units: Int,
     val sourceName: String,
+    val coverTitle: String = title,
+    val monogram: String? = null,
+    val author: String? = null,
+    val level: String? = null,
+    val description: String? = null,
+    /** Package `cover.jpg`; null falls back to the typographic cover. */
+    val coverPath: String? = null,
+    /** The reader finished this book; the card offers a re-read. */
+    val finished: Boolean = false,
 )
 
 /** 书城：内置书架、可选等级筛选、自定义源书目、已下载与自定义源。 */

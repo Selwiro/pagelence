@@ -1,5 +1,6 @@
 package com.pagelence.presentation.store
 
+import com.pagelence.core.content.ContentOutline
 import com.pagelence.core.content.ContentRepository
 import com.pagelence.core.content.FileBuiltInStoreCatalog
 import com.pagelence.core.content.LocalizedText
@@ -40,6 +41,7 @@ class StorePresenter(
     ): StoreUiState {
         val settings = sources.settings()
         val installed = sources.installed()
+        val summaries = content.library().associateBy { it.id }
         val installedHashes = installed.associate { it.bookId to it.sha256 }
         val installedIds = installedHashes.keys
         val entries = CatalogRules.merge(snapshots)
@@ -76,16 +78,31 @@ class StorePresenter(
             books = books,
             builtIn = builtIn(finishedIds),
             sources = customSources,
-            installed = installed.map {
+            installed = installed.map { record ->
+                val summary = summaries[record.bookId]
+                // New installs ship an outline; an older install falls back to
+                // parsing its body once, the same rule the shelf uses.
+                val outline = runCatching {
+                    content.outline(record.bookId)
+                        ?: content.index(record.bookId)?.let(ContentOutline::from)
+                }.getOrNull()
+                val title = outline?.title ?: record.title
                 InstalledBookUi(
-                    id = it.bookId,
-                    title = titleFor(it.title),
-                    units = it.units,
-                    sourceName = when (it.sourceId) {
+                    id = record.bookId,
+                    title = titleFor(title),
+                    coverTitle = title.en ?: title.zh ?: record.bookId,
+                    monogram = (title.zh ?: title.en ?: record.bookId).take(1),
+                    author = outline?.author,
+                    level = record.level ?: summary?.level,
+                    description = outline?.description?.let { textFor(it) },
+                    units = record.units.takeIf { it > 0 } ?: summary?.units ?: 0,
+                    sourceName = when (record.sourceId) {
                         ImportedSource.LOCAL -> strings.storeImportedLocal
                         ImportedSource.ONLINE -> strings.storeImportedOnline
-                        else -> sources.sourceName(it.sourceId)
+                        else -> sources.sourceName(record.sourceId)
                     },
+                    coverPath = content.coverPath(record.bookId),
+                    finished = record.bookId in finishedIds,
                 )
             },
             downloadingId = downloadingId,
