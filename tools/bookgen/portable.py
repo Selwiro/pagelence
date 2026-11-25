@@ -15,7 +15,7 @@ from .paths import data_file, sha256_of
 
 KIT = "bookgen-kit"
 EXCLUDED_DIRS = {"__pycache__", "tests", "books", "input", "dist", ".git"}
-EXCLUDED_FILES = {".gitignore", "AGENTS.md", "README.md", "bookgen"}
+EXCLUDED_FILES = {".gitignore", "AGENTS.md", "README.md", "QUICKSTART.md", "bookgen"}
 WRAPPER = """#!/usr/bin/env sh
 # Run the kit's bookgen from any working directory: ./bookgen doctor
 exec python3 "$(dirname "$0")/lib/bookgen/__main__.py" "$@"
@@ -42,6 +42,7 @@ def build_portable(out: Path, root: Path | None = None) -> dict:
     entries[f"{KIT}/bookgen"] = WRAPPER.encode("utf-8")
     entries[f"{KIT}/AGENTS.md"] = (root / "AGENTS.md").read_bytes()
     entries[f"{KIT}/README.md"] = (root / "README.md").read_bytes()
+    entries[f"{KIT}/QUICKSTART.md"] = (root / "QUICKSTART.md").read_bytes()
     entries[f"{KIT}/input/.gitkeep"] = b""
     entries[f"{KIT}/books/.gitkeep"] = b""
 
