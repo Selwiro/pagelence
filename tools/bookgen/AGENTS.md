@@ -12,8 +12,8 @@
    - `personal-use` 是「用户自备文本、只给自己看」，提醒不可分享。
 3. **制作者署名**：写用户的名字或昵称，不要写 Pagelence。
 
-书名、作者先从文本首行、文件名或元数据里取；取不到再问用户。文本优先从 `input/` 里找；
-没有就问用户要文件或粘贴内容。只有书名、没有文本时，见下面「只有书名」。
+书名、作者先从文件名或元数据里取；取不到再问用户。正文必须来自用户提供的本地文件
+（EPUB / TXT / Markdown），放在 `input/`；没有文件就向用户要，不要从网络抓正文。
 
 ## 循环（不要跳步）
 
@@ -84,14 +84,12 @@
 再补一句许可提醒：`personal-use` 仅限本机，`permission` 按授权范围使用，
 `public-domain` 也要按地区分发。
 
-## 只有书名
+## 正文来源
 
-- 只查公版来源（Project Gutenberg / Gutendex、Internet Archive、Standard Ebooks、Wikisource、
-  Faded Page）；找到后取纯文本或 EPUB，按 `public-domain` 制作，记录来源 URL 与版本。
-  Gutenberg 打不开时用 Internet Archive 的对应条目。
-- 非公版书名：不要下载正文。告诉用户「请提供文本或授权」；可以用 OpenLibrary
-  （不可达时自动回退 Wikidata）查作者、年份、简介，帮用户确认是哪一本。
-- 书名 + 用户文本：正文用用户的，书名/作者/简介可查元数据补全，**不要覆盖正文**。
+- 所有正文由用户本地的书籍文件提供（EPUB / TXT / Markdown）；**不要从网络抓正文**。
+- 书名、作者只用于补元数据：可查 OpenLibrary，不可达时用 Wikidata；查到的信息填进
+  `init`，不覆盖用户正文。
+- 用户只给书名、没给文件时，请用户提供文件或授权，不要自行下载。
 
 ## 隐私
 

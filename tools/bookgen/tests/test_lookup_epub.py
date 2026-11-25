@@ -142,6 +142,12 @@ GUTENDEX = {
 
 
 class LookupTest(unittest.TestCase):
+    def setUp(self):
+        lookup.set_proxy(None)
+
+    def tearDown(self):
+        lookup.set_proxy(None)
+
     def test_parse_filters_language_and_format(self):
         books = parse_gutendex(GUTENDEX)
         self.assertEqual([book["id"] for book in books], [11])

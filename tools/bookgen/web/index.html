@@ -65,19 +65,15 @@
 
         <div class="card wizard-panel" data-panel="type">
           <h2>你要做什么书？</h2>
-          <p class="muted">三条路只在「正文从哪来」和「默认许可」上不同，后面共用同一套阅读器与打包格式。</p>
-          <div class="choice-grid">
-            <button class="choice" data-kind="public-domain">
-              <strong>公版书</strong>
-              <span>作者已进入公有领域。从 Gutenberg、Standard Ebooks、维基文库检索，直接取书目与正文。</span>
-            </button>
+          <p class="muted">两类书只在「书目信息怎么来」和默认权利上不同；正文都由你本地的书籍文件提供，不从网络抓正文。</p>
+          <div class="choice-grid two">
             <button class="choice" data-kind="publication">
-              <strong>非公版出版物</strong>
-              <span>仍在版权期。只上传你手里的书籍文件，不从网络取正文；可联网补书目信息。</span>
+              <strong>出版物</strong>
+              <span>已出版的书。上传你下载的 EPUB / TXT / Markdown，可选联网补书名、作者与年份。</span>
             </button>
             <button class="choice" data-kind="nonpublication">
               <strong>非出版物</strong>
-              <span>文章、讲义、自写文本等。上传文件，所有信息自己填。</span>
+              <span>文章、讲义、自写文本等。上传文件，书名、作者、权利等全部自己填。</span>
             </button>
           </div>
           <h3>制作方式</h3>
@@ -95,49 +91,23 @@
 
         <div class="card wizard-panel hidden" data-panel="source">
           <div class="row between">
-            <h2 id="wizSourceTitle">选择来源</h2>
+            <h2>上传书籍文件</h2>
             <span class="muted" id="wizKindBadge"></span>
           </div>
+          <p id="fileHint" class="muted"></p>
+          <label class="file">书籍文件
+            <input id="wizFile" type="file" accept=".epub,.txt,.md,text/plain,text/markdown">
+          </label>
+          <div id="wizFileState" class="muted"></div>
 
-          <div id="publicSource">
+          <div id="pubMetaSearch" class="hidden">
+            <h3>联网补全书目信息（可选）</h3>
+            <p class="muted">先查 OpenLibrary；不可达时自动改用 Wikidata。结果可以再手改。</p>
             <div class="row">
-              <label>书名或作者 <input id="wizSearch" placeholder="Alice in Wonderland"></label>
-              <button id="wizSearchBtn" class="primary">搜索公版</button>
+              <label>书名或作者 <input id="wizMetaQuery" placeholder="Pride and Prejudice"></label>
+              <button id="wizMetaBtn" class="ghost">查书目</button>
             </div>
-            <div class="chips" id="wizSources">
-              <button type="button" class="chip active" data-source="all">全部</button>
-              <button type="button" class="chip" data-source="gutenberg">Gutenberg</button>
-              <button type="button" class="chip" data-source="internetarchive">Internet Archive</button>
-              <button type="button" class="chip" data-source="standardebooks">Standard Ebooks</button>
-              <button type="button" class="chip" data-source="wikisource">维基文库</button>
-            </div>
-            <div id="wizSearchState" class="muted"></div>
-            <div id="wizResults"></div>
-            <div class="notice">
-              Standard Ebooks 不允许脚本直接下载：点结果里的「打开页面」手动下载 EPUB，
-              再在下面上传。Gutenberg 与维基文库可直接取正文。
-            </div>
-            <label class="file">或上传已下载的书籍文件
-              <input id="wizPublicFile" type="file" accept=".epub,.txt,.md,text/plain">
-            </label>
-            <div id="wizPublicFileState" class="muted"></div>
-          </div>
-
-          <div id="fileSource" class="hidden">
-            <p id="fileHint" class="muted"></p>
-            <label class="file">书籍文件
-              <input id="wizFile" type="file" accept=".epub,.txt,.md,text/plain">
-            </label>
-            <div id="wizFileState" class="muted"></div>
-
-            <div id="pubMetaSearch" class="hidden">
-              <h3>联网补全书目信息（可选）</h3>
-              <div class="row">
-                <label>书名 <input id="wizMetaQuery" placeholder="书名或作者"></label>
-                <button id="wizMetaBtn" class="ghost">查 OpenLibrary</button>
-              </div>
-              <div id="wizMetaResults"></div>
-            </div>
+            <div id="wizMetaResults"></div>
           </div>
 
           <div class="row between">
@@ -148,7 +118,7 @@
 
         <div class="card wizard-panel hidden" data-panel="meta">
           <h2>书目信息</h2>
-          <p class="muted">公版与出版物会自动带入一部分；都可以改。中文书名留空时用英文书名。</p>
+          <p class="muted">出版物可用上一步的联网查询带入；非出版物自己填。中文书名留空时用英文书名。</p>
           <div id="wizMetaHint" class="muted"></div>
           <div class="row">
             <label>书名（英文） <input id="wizTitleEn" placeholder="Alice's Adventures in Wonderland"></label>

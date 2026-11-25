@@ -121,8 +121,11 @@ class WebUITest(unittest.TestCase):
     def test_08_wizard_markup(self):
         status, body = self.request("/", token="")
         self.assertEqual(status, 200)
-        for kind in (b'data-kind="public-domain"', b'data-kind="publication"', b'data-kind="nonpublication"'):
+        for kind in (b'data-kind="publication"', b'data-kind="nonpublication"'):
             self.assertIn(kind, body)
+        self.assertNotIn(b'data-kind="public-domain"', body)
+        self.assertIn(b'id="wizFile"', body)
+        self.assertIn(b'name="contentMode"', body)
         for panel in (b'data-panel="type"', b'data-panel="source"', b'data-panel="meta"',
                       b'data-panel="rights"', b'data-panel="finish"'):
             self.assertIn(panel, body)

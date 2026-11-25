@@ -1,18 +1,16 @@
 # bookgen · 把文本做成 Pagelence 书籍包
 
-给任何有英文文本的人一个不用写代码的制书入口：文本进，`.pagelence` 出。
-有模型的人再让它生成句译、导读、测验与语法。产出是包格式 2、内容格式 3，
-与内置书走同一条导入通道。
-
-当前是 **M1**：纯文本 → 可读包 / 完整包，命令行内核已可用；WebUI 与书名检索在 M2/M3。
+给任何有英文书籍文件的人一个不用写代码的制书入口：文件进，`.pagelence` 出。
+正文一律来自用户本地文件，不从网络抓正文；有模型的人再让它生成句译、导读、
+测验与语法。产出是包格式 2、内容格式 3，与内置书走同一条导入通道。
 
 ## 两种入口
 
-- **WebUI**：`./bookgen serve`，浏览器打开 <http://127.0.0.1:8765>。五步引导：
-  先选「公版书 / 非公版出版物 / 非出版物」，公版可搜 Gutenberg、Standard Ebooks、维基文库
-  并直接取正文；出版物只上传自备 EPUB；非出版物上传文件后自己填信息。再填书目、制作者、
-  原书权利、书籍包许可（CC / 保留所有权利 / 自定义）与等级（可自动评估），最后创建。
-  填自己的 API 或本地 Ollama 后可在「生成」页补句译、导读、测验与语法。
+- **WebUI**：`./bookgen serve`，浏览器打开 <http://127.0.0.1:8765>。顶部先放
+  模型接口与 HTTP 代理（可留空）。五步引导：选「出版物 / 非出版物」并决定做
+  「完整版 / 只要能读」→ 上传 EPUB / TXT / Markdown → 填书目 → 填制作者、原书权利、
+  书籍包许可（CC / 保留所有权利 / 自定义）与等级（可自动评估）→ 创建。出版物可联网
+  查 OpenLibrary / Wikidata 补书目；非出版物全部手填。
 - **GUI Agent**：把工具文件夹交给 DSH / Codex / Cursor，读 `AGENTS.md` 自己跑。
 
 ## 一分钟上手
@@ -38,17 +36,8 @@ Agent 会读 [AGENTS.md](AGENTS.md)，自己跑命令、自己写草稿、自己
 ./bookgen next books/harbour --json     # 循环，直到 action=done
 ```
 
-只有书名时，先查公版（Gutendex）：
-
-```sh
-./bookgen lookup "Alice in Wonderland"      # 只返回英文纯文本的公版候选
-./bookgen fetch 11 --out input/alice.txt    # 下载并记录来源、sha256
-./bookgen init books/alice --from input/alice.txt --title-en "Alice's Adventures in Wonderland" \
-  --author "Lewis Carroll" --creator "你" --level B1 \
-  --license-type public-domain --public-domain US
-```
-
-EPUB 直接进：`./bookgen init books/harbour --from input/book.epub ...`。只取文字，图片与样式不进包。
+正文一律用本地文件：`init --from book.epub` 会自动分章，只取文字，图片与样式不进包；
+TXT / Markdown 直接按段落与空行分章。
 
 只想先要一个能读的包：
 
@@ -113,14 +102,14 @@ python3 -m unittest discover -s tests     # 工具自身的测试
 
 ## 证书问题
 
-macOS 的 framework 版 Python 可能没有 CA 包，联网检索会报
+macOS 的 framework 版 Python 可能没有 CA 包，联网查书目会报
 `CERTIFICATE_VERIFY_FAILED`。bookgen 会先找 `/etc/ssl/cert.pem` 等系统 CA，
 再退回 `curl`；仍然失败时设置 `SSL_CERT_FILE` 或运行 Python 的
 `Install Certificates.command`。
 
-## 边界（M1）
+## 边界
 
-- 只吃英文纯文本 / Markdown / 粘贴；EPUB、PDF、HTML 在 M4。
+- 只吃英文 EPUB / TXT / Markdown；PDF、HTML 暂不支持。
 - 只支持英文正文（`language: en`），与 App 一致。
 - 单元边界只在自然段处切；段落不拆、不跨章。
 - 句子切分复用 `tools/lib/content.py:split_sentences`，不另写实现。

@@ -105,9 +105,6 @@ async function refreshProjects() {
 const wiz = {
   step: 'type',
   kind: null,
-  source: 'all',
-  item: null,
-  results: [],
   text: '',
   epubBase64: null,
   fileKind: null,
@@ -120,19 +117,11 @@ const wiz = {
   creator: '',
   creatorLicense: 'CC-BY-SA-4.0',
   level: 'B1',
-  contentMode: 'complete',
 };
 
 const KIND_LABELS = {
-  'public-domain': '公版书',
-  publication: '非公版出版物',
+  publication: '出版物',
   nonpublication: '非出版物',
-};
-const SOURCE_LABELS = {
-  gutenberg: 'Gutenberg',
-  internetarchive: 'Internet Archive',
-  standardebooks: 'Standard Ebooks',
-  wikisource: '维基文库',
 };
 
 function showWizard(step) {
@@ -151,8 +140,6 @@ function showWizard(step) {
 
 function wizSetKind(kind) {
   wiz.kind = kind;
-  wiz.item = null;
-  wiz.results = [];
   wiz.text = '';
   wiz.epubBase64 = null;
   wiz.fileKind = null;
@@ -166,88 +153,19 @@ function wizSetKind(kind) {
   wiz.creatorLicense = 'CC-BY-SA-4.0';
 
   $('wizKindBadge').textContent = KIND_LABELS[kind];
-  $('wizSourceTitle').textContent = kind === 'public-domain' ? '搜索公版书' : '上传书籍文件';
-  $('publicSource').classList.toggle('hidden', kind !== 'public-domain');
-  $('fileSource').classList.toggle('hidden', kind === 'public-domain');
   $('pubMetaSearch').classList.toggle('hidden', kind !== 'publication');
-  $('wizFile').setAttribute('accept', kind === 'publication' ? '.epub' : '.epub,.txt,.md,text/plain');
   $('fileHint').textContent = kind === 'publication'
-    ? '只接受你自备的 EPUB 书籍文件；不会从网络抓取正文。可先在下方用 OpenLibrary 补书目。'
-    : '支持 EPUB、TXT、Markdown；书目与权利信息由你填写。';
+    ? '上传你下载的 EPUB / TXT / Markdown。正文不会上传到网络；书名、作者可联网补，也可以手填。'
+    : '上传 EPUB / TXT / Markdown。书名、作者、权利等全部由你填写。';
+  $('wizFile').value = '';
   $('wizFileState').textContent = '';
-  $('wizPublicFileState').textContent = '';
-  $('wizSearchState').textContent = '';
-  $('wizResults').innerHTML = '';
+  $('wizMetaHint').textContent = '';
+  $('wizMetaResults').innerHTML = '';
   $('wizSourceNote').value = '';
   $('wizSourceCustomName').value = '';
   $('wizSourceCustomUrl').value = '';
   $('wizSourceNext').disabled = true;
   showWizard('source');
-}
-
-function sourceMarkup(item, index) {
-  const authors = (item.authors || []).join(', ') || '佚名';
-  return `<div class="result-card">
-    <div>
-      <div class="source">${esc(SOURCE_LABELS[item.source] || item.source)}${item.manual ? ' · 手动下载' : ''}</div>
-      <div class="title">${esc(item.title)}</div>
-      <div class="meta">${esc(authors)}${item.note ? ' · ' + esc(item.note) : ''}</div>
-    </div>
-    <div class="actions">
-      ${item.pageUrl ? `<a href="${esc(item.pageUrl)}" target="_blank" rel="noreferrer">打开页面</a>` : ''}
-      ${item.manual ? '' : `<button class="primary" data-use="${index}">使用这本</button>`}
-    </div>
-  </div>`;
-}
-
-async function wizSearch() {
-  const query = $('wizSearch').value.trim();
-  if (!query) { toast('输入书名或作者', true); return; }
-  $('wizSearchState').textContent = '搜索中…';
-  $('wizResults').innerHTML = '';
-  try {
-    const data = await api(`/api/search?q=${encodeURIComponent(query)}&source=${encodeURIComponent(wiz.source)}`);
-    wiz.results = data.results || [];
-    const errors = (data.errors || []).map((item) => `${SOURCE_LABELS[item.source] || item.source}：${item.message}`);
-    $('wizSearchState').textContent = [
-      `${wiz.results.length} 条结果`,
-      errors.length ? `部分来源失败 — ${errors.join('；')}` : '',
-    ].filter(Boolean).join(' · ');
-    $('wizResults').innerHTML = wiz.results.length
-      ? wiz.results.map(sourceMarkup).join('')
-      : '<div class="notice warn">没有匹配项。换关键词，或改用「上传书籍文件」。</div>';
-  } catch (error) {
-    $('wizSearchState').textContent = '';
-    $('wizResults').innerHTML = `<div class="notice warn">${esc(error.message)}</div>`;
-  }
-}
-
-async function wizUseResult(item) {
-  $('wizSearchState').textContent = `正在获取《${item.title}》正文…`;
-  try {
-    const data = await api('/api/import-source', { method: 'POST', body: { item } });
-    if (data.format === 'epub') {
-      wiz.epubBase64 = data.epubBase64;
-      wiz.text = '';
-      wiz.fileKind = 'epub';
-    } else {
-      wiz.text = data.text || '';
-      wiz.epubBase64 = null;
-      wiz.fileKind = 'text';
-    }
-    wiz.item = item;
-    wiz.titleEn = item.title || '';
-    wiz.author = (item.authors || [])[0] || '';
-    wiz.category = 'literature';
-    if (data.warning) toast(data.warning, true);
-    $('wizSourceNext').disabled = false;
-    fillMetaFields();
-    $('wizMetaHint').textContent = `已从 ${SOURCE_LABELS[wiz.item.source] || wiz.item.source} 带入书目，可直接修改。`;
-    showWizard('meta');
-  } catch (error) {
-    $('wizSearchState').textContent = '';
-    toast(error.message, true);
-  }
 }
 
 function fillMetaFields() {
@@ -259,7 +177,7 @@ function fillMetaFields() {
   $('wizCategory').value = wiz.category || 'other';
 }
 
-function handleWizardFile(file, stateId) {
+function handleWizardFile(file) {
   if (!file) return;
   const lower = file.name.toLowerCase();
   if (lower.endsWith('.epub')) {
@@ -268,16 +186,12 @@ function handleWizardFile(file, stateId) {
       wiz.epubBase64 = reader.result;
       wiz.text = '';
       wiz.fileKind = 'epub';
-      wiz.item = null;
-      $(stateId).textContent = `已载入 EPUB：${file.name}`;
+      $('wizFileState').textContent = `已载入 EPUB：${file.name}`;
       $('wizSourceNext').disabled = false;
       if (!wiz.titleEn) wiz.titleEn = file.name.replace(/\.epub$/i, '').replace(/[-_]+/g, ' ');
+      if (wiz.kind === 'publication') $('wizMetaHint').textContent = '可点下方「查书目」补全作者与年份，也可以直接下一步手填。';
     };
     reader.readAsDataURL(file);
-    return;
-  }
-  if (wiz.kind === 'publication') {
-    toast('非公版出版物只接受 EPUB 文件', true);
     return;
   }
   if (lower.endsWith('.txt') || lower.endsWith('.md')) {
@@ -285,10 +199,10 @@ function handleWizardFile(file, stateId) {
       wiz.text = text;
       wiz.epubBase64 = null;
       wiz.fileKind = 'text';
-      wiz.item = null;
-      $(stateId).textContent = `已载入文本：${file.name}（${text.length} 字符）`;
+      $('wizFileState').textContent = `已载入文本：${file.name}（${text.length} 字符）`;
       $('wizSourceNext').disabled = false;
       if (!wiz.titleEn) wiz.titleEn = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+      if (wiz.kind === 'publication') $('wizMetaHint').textContent = '可点下方「查书目」补全作者与年份，也可以直接下一步手填。';
     });
     return;
   }
@@ -302,13 +216,13 @@ async function wizMetadataSearch() {
   try {
     const data = await api(`/api/metadata?q=${encodeURIComponent(query)}`);
     if (!data.results.length) {
-      $('wizMetaResults').innerHTML = '<div class="notice warn">OpenLibrary 没有匹配项，手动填写即可。</div>';
+      $('wizMetaResults').innerHTML = '<div class="notice warn">没有匹配项，手动填写即可。</div>';
       return;
     }
     $('wizMetaResults').innerHTML = data.results.map((item, index) => `
       <div class="meta-result" data-meta="${index}">
         <strong>${esc(item.title)}</strong>
-        <span class="muted">${item.source === 'wikidata' ? 'Wikidata' : 'OpenLibrary'} · ${esc((item.authors || []).join(', ') || '佚名')}${item.firstPublishYear ? ' · ' + item.firstPublishYear : ''}</span>
+        <span class="muted">${item.source === 'wikidata' ? 'Wikidata' : 'OpenLibrary'} · ${ esc((item.authors || []).join(', ') || '佚名') }${item.firstPublishYear ? ' · ' + item.firstPublishYear : ''}</span>
       </div>`).join('');
     $('wizMetaResults')._results = data.results;
   } catch (error) {
@@ -321,14 +235,12 @@ function configureRights() {
   $('wizCreatorLicense').value = wiz.creatorLicense;
   toggleCreatorExtra();
 
-  const options = wiz.kind === 'public-domain'
-    ? [['public-domain', '公版']]
-    : wiz.kind === 'publication'
-      ? [['permission', '已获授权'], ['personal-use', '自用'], ['custom', '自定义']]
-      : [['public-domain', '公版'], ['permission', '已获授权'], ['original', '原创'], ['personal-use', '自用'], ['custom', '自定义']];
+  const options = wiz.kind === 'publication'
+    ? [['personal-use', '自用'], ['permission', '已获授权'], ['public-domain', '公版'], ['custom', '自定义']]
+    : [['original', '原创'], ['personal-use', '自用'], ['public-domain', '公版'], ['permission', '已获授权'], ['custom', '自定义']];
   const select = $('wizSourceType');
   select.innerHTML = options.map(([value, label]) => `<option value="${value}">${esc(label)}</option>`).join('');
-  select.value = wiz.kind === 'public-domain' ? 'public-domain' : (wiz.kind === 'publication' ? 'permission' : 'personal-use');
+  select.value = wiz.kind === 'publication' ? 'personal-use' : 'original';
   updateSourceRights();
   $('wizLevel').value = wiz.level || 'B1';
   $('wizLevelNote').textContent = '';
@@ -350,16 +262,22 @@ function updateSourceRights() {
 
   const note = $('wizSourceNote');
   const defaults = {
-    'personal-use': '自备文本，仅限个人使用。',
+    'personal-use': wiz.kind === 'publication' ? '自备出版物，仅限个人使用。' : '自备文本，仅限个人使用。',
     permission: '授权方：……；授权范围：……',
     original: '本人原创。',
     custom: '说明这份文本的权利依据。',
-    'public-domain': wiz.item?.license?.note || '',
+    'public-domain': '',
   };
   note.placeholder = defaults[kind] || '';
-  if (!note.value.trim() && kind !== 'custom') {
-    note.value = kind === 'personal-use' ? '自备文本，仅限个人使用。' : (kind === 'public-domain' ? (wiz.item?.license?.note || '') : '');
-  }
+  if (!note.value.trim() && kind !== 'custom') note.value = defaults[kind] || '';
+}
+
+function selectedContentMode() {
+  return document.querySelector('input[name="contentMode"]:checked')?.value || 'complete';
+}
+
+function publisherFor() {
+  return wiz.kind === 'publication' ? '用户自备出版物' : '用户自备文本';
 }
 
 function renderSummary() {
@@ -369,7 +287,7 @@ function renderSummary() {
   $('wizSummary').textContent = [
     `类型：${KIND_LABELS[wiz.kind]}`,
     `制作方式：${selectedContentMode() === 'readable' ? '只要能读' : '完整版'}`,
-    `来源：${wiz.item ? (SOURCE_LABELS[wiz.item.source] + ' · ' + wiz.item.title) : (wiz.fileKind === 'epub' ? '上传的 EPUB' : '上传的文本')}`,
+    `来源：上传的${wiz.fileKind === 'epub' ? ' EPUB' : '文本'}`,
     `书名：${wiz.titleZh || wiz.titleEn} / ${wiz.titleEn}`,
     `作者：${wiz.author || '（未填）'}`,
     `制作者：${creator}`,
@@ -382,24 +300,9 @@ function renderSummary() {
   if (!$('wizProjectName').value) $('wizProjectName').value = slug(wiz.titleEn || wiz.titleZh || 'book');
 }
 
-function selectedContentMode() {
-  return document.querySelector('input[name="contentMode"]:checked')?.value || 'complete';
-}
-
-function publisherFor() {
-  if (wiz.kind === 'publication') return '用户自备出版物';
-  if (wiz.kind === 'nonpublication') return '用户自备文本';
-  if (!wiz.item) return '公版来源（手动上传）';
-  return {
-    gutenberg: 'Project Gutenberg',
-    standardebooks: 'Standard Ebooks',
-    wikisource: 'Wikisource',
-  }[wiz.item.source] || '公版来源';
-}
-
 async function createFromWizard() {
   if (!wiz.kind) { toast('先选择类型', true); return; }
-  if (!wiz.text && !wiz.epubBase64) { toast('还没有正文', true); return; }
+  if (!wiz.text && !wiz.epubBase64) { toast('还没有载入书籍文件', true); return; }
   if (!wiz.titleEn.trim()) { toast('英文书名不能为空', true); return; }
   const project = $('wizProjectName').value.trim() || slug(wiz.titleEn);
 
@@ -430,16 +333,14 @@ async function createFromWizard() {
     sourceNote: $('wizSourceNote').value,
     sourceCustomName: $('wizSourceCustomName').value,
     sourceCustomUrl: $('wizSourceCustomUrl').value,
-    sourceUrl: wiz.item?.pageUrl || '',
     sourcePublisher: publisherFor(),
-    bookSourceUrl: wiz.item?.pageUrl || '',
-    bookSourceNote: wiz.item ? `来源：${wiz.item.pageUrl || wiz.item.downloadUrl || ''}` : '用户自备文件，经 bookgen WebUI 创建。',
+    bookSourceNote: '用户自备文件，经 bookgen WebUI 创建。',
     creatorLicense: wiz.creatorLicense,
     creatorLicenseName: $('wizCreatorName').value,
     creatorLicenseUrl: $('wizCreatorUrl').value,
     creatorLicenseText: $('wizCreatorText').value,
     contentMode: selectedContentMode(),
-    inputName: wiz.item ? `web:${wiz.item.source}` : (wiz.fileKind === 'epub' ? 'epub upload' : 'web text'),
+    inputName: wiz.fileKind === 'epub' ? 'epub upload' : 'text upload',
   };
 
   $('wizCreate').disabled = true;
@@ -473,26 +374,10 @@ document.querySelectorAll('[data-back]').forEach((button) => {
   button.addEventListener('click', () => showWizard(button.dataset.back));
 });
 
-$('wizSearchBtn').addEventListener('click', wizSearch);
-$('wizSearch').addEventListener('keydown', (event) => { if (event.key === 'Enter') wizSearch(); });
-$('wizSources').addEventListener('click', (event) => {
-  const chip = event.target.closest('.chip');
-  if (!chip) return;
-  wiz.source = chip.dataset.source;
-  document.querySelectorAll('#wizSources .chip').forEach((item) => item.classList.toggle('active', item === chip));
-  if ($('wizSearch').value.trim()) wizSearch();
-});
-$('wizResults').addEventListener('click', (event) => {
-  const button = event.target.closest('[data-use]');
-  if (!button) return;
-  const item = wiz.results[Number(button.dataset.use)];
-  if (item) wizUseResult(item);
-});
-
-$('wizPublicFile').addEventListener('change', (event) => handleWizardFile(event.target.files?.[0], 'wizPublicFileState'));
-$('wizFile').addEventListener('change', (event) => handleWizardFile(event.target.files?.[0], 'wizFileState'));
+$('wizFile').addEventListener('change', (event) => handleWizardFile(event.target.files?.[0]));
 
 $('wizMetaBtn').addEventListener('click', wizMetadataSearch);
+$('wizMetaQuery').addEventListener('keydown', (event) => { if (event.key === 'Enter') wizMetadataSearch(); });
 $('wizMetaResults').addEventListener('click', (event) => {
   const row = event.target.closest('[data-meta]');
   if (!row) return;
@@ -501,11 +386,10 @@ $('wizMetaResults').addEventListener('click', (event) => {
   if (!$('wizTitleEn').value.trim()) $('wizTitleEn').value = item.title || '';
   if (!$('wizAuthor').value.trim()) $('wizAuthor').value = (item.authors || []).join(', ');
   $('wizMetaHint').textContent = `已从 ${item.source === 'wikidata' ? 'Wikidata' : 'OpenLibrary'} 带入书目，可直接修改。`;
-  toast('已填入书目信息，可继续修改');
 });
 
 $('wizSourceNext').addEventListener('click', () => {
-  if (!wiz.text && !wiz.epubBase64) { toast('还没有正文', true); return; }
+  if (!wiz.text && !wiz.epubBase64) { toast('还没有载入书籍文件', true); return; }
   if (!wiz.titleEn) wiz.titleEn = $('wizTitleEn').value.trim();
   fillMetaFields();
   showWizard('meta');
@@ -531,7 +415,7 @@ $('wizRightsNext').addEventListener('click', () => {
 });
 
 $('wizRecommend').addEventListener('click', async () => {
-  if (!wiz.text && !wiz.epubBase64) { toast('先取到正文', true); return; }
+  if (!wiz.text && !wiz.epubBase64) { toast('先载入书籍文件', true); return; }
   $('wizRecommend').disabled = true;
   $('wizLevelNote').textContent = '评估中…';
   try {
