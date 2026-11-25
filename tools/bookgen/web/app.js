@@ -307,7 +307,7 @@ async function wizMetadataSearch() {
     $('wizMetaResults').innerHTML = data.results.map((item, index) => `
       <div class="meta-result" data-meta="${index}">
         <strong>${esc(item.title)}</strong>
-        <span class="muted">${esc((item.authors || []).join(', ') || '佚名')}${item.firstPublishYear ? ' · ' + item.firstPublishYear : ''}</span>
+        <span class="muted">${item.source === 'wikidata' ? 'Wikidata' : 'OpenLibrary'} · ${esc((item.authors || []).join(', ') || '佚名')}${item.firstPublishYear ? ' · ' + item.firstPublishYear : ''}</span>
       </div>`).join('');
     $('wizMetaResults')._results = data.results;
   } catch (error) {

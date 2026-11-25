@@ -198,6 +198,27 @@ class LookupTest(unittest.TestCase):
     def test_ssl_context_requires_verification(self):
         self.assertEqual(lookup._ssl_context().verify_mode, ssl.CERT_REQUIRED)
 
+    def test_metadata_falls_back_to_wikidata(self):
+        def fetcher(url):
+            if "openlibrary.org" in url:
+                raise NetworkError("offline")
+            if "wbsearchentities" in url:
+                return {"search": [{"id": "Q170583", "label": "Pride and Prejudice", "description": "1813 novel by Jane Austen"}]}
+            if "Q170583" in url:
+                return {"entities": {"Q170583": {
+                    "labels": {"en": {"value": "Pride and Prejudice"}},
+                    "claims": {
+                        "P50": [{"mainsnak": {"datavalue": {"value": {"id": "Q36322"}}}}],
+                        "P577": [{"mainsnak": {"datavalue": {"value": {"time": "+1813-01-28T00:00:00Z"}}}}],
+                    },
+                }}}
+            return {"entities": {"Q36322": {"labels": {"en": {"value": "Jane Austen"}}}}}
+
+        results = lookup.search_metadata("Pride and Prejudice", fetcher=fetcher)
+        self.assertEqual(results[0]["source"], "wikidata")
+        self.assertEqual(results[0]["authors"], ["Jane Austen"])
+        self.assertEqual(results[0]["firstPublishYear"], 1813)
+
     def test_openlibrary_metadata(self):
         payload = {"docs": [{"key": "/works/OL1W", "title": "Alice", "author_name": ["Lewis Carroll"], "first_publish_year": 1865, "edition_count": 30}]}
         results = parse_openlibrary(payload)

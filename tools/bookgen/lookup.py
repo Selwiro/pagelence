@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -22,6 +23,11 @@ from pathlib import Path
 
 GUTENDEX = "https://gutendex.com/books"
 OPENLIBRARY = "https://openlibrary.org/search.json"
+WIKIDATA_API = "https://www.wikidata.org/w/api.php"
+BOOK_HINTS = (
+    "novel", "book", "novella", "poem", "poetry", "play", "memoir", "autobiography",
+    "essay", "short story", "written work", "children's", "collection", "tale", "literary",
+)
 HEADERS = {"User-Agent": "Pagelence-bookgen/0.1 (+https://selwiro.github.io/pagelence/)"}
 TEXT_FORMATS = ("text/plain; charset=utf-8", "text/plain; charset=us-ascii", "text/plain")
 
@@ -163,11 +169,119 @@ def parse_openlibrary(payload: dict) -> list[dict]:
     return results
 
 
-def search_metadata(query: str, fetcher=get_json) -> list[dict]:
+def _claim_values(entity: dict, prop: str) -> list:
+    return ((entity.get("claims") or {}).get(prop) or [])
+
+
+def _claim_year(entity: dict) -> int | None:
+    for claim in _claim_values(entity, "P577"):
+        value = ((claim.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}
+        text = str(value.get("time") or "")
+        if text.startswith("+"):
+            text = text[1:]
+        if len(text) >= 4 and text[:4].isdigit():
+            return int(text[:4])
+    return None
+
+
+def _claim_ids(entity: dict, prop: str) -> list[str]:
+    ids = []
+    for claim in _claim_values(entity, prop):
+        value = ((claim.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}
+        if value.get("id"):
+            ids.append(value["id"])
+    return ids
+
+
+def _author_from_description(description: str) -> str | None:
+    text = description or ""
+    if "edited by" in text.lower():
+        return None
+    match = re.search(r"\bby\s+([A-Z][^,;()]{2,60})", text)
+    return match.group(1).strip(" .") if match else None
+
+
+def _wikidata_url(params: dict) -> str:
+    return WIKIDATA_API + "?" + urllib.parse.urlencode(params)
+
+
+def search_wikidata(query: str, fetcher=get_json, limit: int = 8) -> list[dict]:
+    """Fallback metadata: Wikidata books, used when OpenLibrary is unreachable."""
+    search = fetcher(_wikidata_url({
+        "action": "wbsearchentities", "search": query.strip(), "language": "en",
+        "type": "item", "limit": str(limit), "format": "json",
+    }))
+    candidates = []
+    for item in search.get("search") or []:
+        description = str(item.get("description") or "")
+        candidates.append({
+            "id": item.get("id"),
+            "title": item.get("label") or item.get("id"),
+            "description": description,
+        })
+    if not candidates:
+        return []
+
+    bookish = [
+        item for item in candidates
+        if not item["description"] or any(word in item["description"].lower() for word in BOOK_HINTS)
+    ]
+    chosen = bookish or candidates
+    ids = [item["id"] for item in chosen if item["id"]]
+    payload = fetcher(_wikidata_url({
+        "action": "wbgetentities", "ids": "|".join(ids), "props": "claims|labels",
+        "languages": "en", "format": "json",
+    }))
+    entities = payload.get("entities") or {}
+
+    author_ids: list[str] = []
+    for qid in ids:
+        author_ids.extend(_claim_ids(entities.get(qid) or {}, "P50"))
+    authors: dict[str, str] = {}
+    if author_ids:
+        author_payload = fetcher(_wikidata_url({
+            "action": "wbgetentities", "ids": "|".join(sorted(set(author_ids))),
+            "props": "labels", "languages": "en", "format": "json",
+        }))
+        for qid, entity in (author_payload.get("entities") or {}).items():
+            labels = entity.get("labels") or {}
+            if labels.get("en", {}).get("value"):
+                authors[qid] = labels["en"]["value"]
+
+    results = []
+    for item in chosen:
+        qid = item["id"]
+        entity = entities.get(qid) or {}
+        label = ((entity.get("labels") or {}).get("en") or {}).get("value") or item["title"]
+        names = [authors[author_id] for author_id in _claim_ids(entity, "P50") if author_id in authors]
+        if not names:
+            fallback_author = _author_from_description(item["description"])
+            names = [fallback_author] if fallback_author else []
+        results.append({
+            "source": "wikidata",
+            "key": qid,
+            "title": label,
+            "authors": names,
+            "firstPublishYear": _claim_year(entity),
+            "description": item["description"],
+            "subjects": [],
+            "pageUrl": f"https://www.wikidata.org/wiki/{qid}",
+        })
+    return results
+
+
+def search_metadata(query: str, fetcher=None) -> list[dict]:
     if not query.strip():
         raise ValueError("请输入书名")
+    fetcher = fetcher or (lambda url: get_json(url, timeout=6))
     url = f"{OPENLIBRARY}?q={urllib.parse.quote(query.strip())}&limit=8"
-    return parse_openlibrary(fetcher(url))
+    try:
+        return parse_openlibrary(fetcher(url))
+    except (NetworkError, ValueError) as error:
+        results = search_wikidata(query, fetcher)
+        if results:
+            return results
+        raise NetworkError(f"OpenLibrary 与 Wikidata 都不可用：{error}") from error
 
 
 def fetch_public_domain(book_id: int, out, fetcher_json=get_json, fetcher_bytes=get_bytes) -> dict:
