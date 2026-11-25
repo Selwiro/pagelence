@@ -170,8 +170,13 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; 
 .result-card .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .result-card .source { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #8a94a3; }
 
-.meta-result { padding: 8px 10px; border-bottom: 1px solid #eee9dd; cursor: pointer; font-size: 13px; }
+.meta-result {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 10px; border-bottom: 1px solid #eee9dd; cursor: pointer; font-size: 13px;
+}
 .meta-result:hover { background: var(--accent-soft); }
+.meta-result.selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.meta-result button { padding: 4px 10px; font-size: 12px; white-space: nowrap; }
 
 .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 4px; }
 @media (max-width: 760px) { .mode-grid { grid-template-columns: 1fr; } }

@@ -221,10 +221,14 @@ async function wizMetadataSearch() {
     }
     $('wizMetaResults').innerHTML = data.results.map((item, index) => `
       <div class="meta-result" data-meta="${index}">
-        <strong>${esc(item.title)}</strong>
-        <span class="muted">${item.source === 'wikidata' ? 'Wikidata' : 'OpenLibrary'} · ${ esc((item.authors || []).join(', ') || '佚名') }${item.firstPublishYear ? ' · ' + item.firstPublishYear : ''}</span>
+        <div>
+          <strong>${esc(item.title)}</strong>
+          <div class="muted">${item.source === 'wikidata' ? 'Wikidata' : 'OpenLibrary'} · ${ esc((item.authors || []).join(', ') || '佚名') }${item.firstPublishYear ? ' · ' + item.firstPublishYear : ''}</div>
+        </div>
+        <button class="ghost" data-pick="${index}">用这本</button>
       </div>`).join('');
     $('wizMetaResults')._results = data.results;
+  $('wizMetaSelected').classList.add('hidden');
   } catch (error) {
     $('wizMetaResults').innerHTML = `<div class="notice warn">${esc(error.message)}</div>`;
   }
@@ -383,8 +387,18 @@ $('wizMetaResults').addEventListener('click', (event) => {
   if (!row) return;
   const item = $('wizMetaResults')._results?.[Number(row.dataset.meta)];
   if (!item) return;
-  if (!$('wizTitleEn').value.trim()) $('wizTitleEn').value = item.title || '';
-  if (!$('wizAuthor').value.trim()) $('wizAuthor').value = (item.authors || []).join(', ');
+  $('wizTitleEn').value = item.title || $('wizTitleEn').value;
+  if ((item.authors || []).length) $('wizAuthor').value = item.authors.join(', ');
+  document.querySelectorAll('#wizMetaResults .meta-result').forEach((node) => {
+    node.classList.toggle('selected', node === row);
+  });
+  const picked = $('wizMetaSelected');
+  picked.classList.remove('hidden');
+  picked.textContent = [
+    `已选中：${item.title}${item.authors?.length ? ' · ' + item.authors.join(', ') : ''}${item.firstPublishYear ? ' · ' + item.firstPublishYear : ''}`,
+    '书名与作者已填入，可继续手改。',
+    (!wiz.text && !wiz.epubBase64) ? '还需要先上传书籍文件，才能点「下一步」。' : '点「下一步」核对书目。',
+  ].join(' ');
   $('wizMetaHint').textContent = `已从 ${item.source === 'wikidata' ? 'Wikidata' : 'OpenLibrary'} 带入书目，可直接修改。`;
 });
 
