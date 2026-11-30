@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import com.pagelence.core.reading.SentencePage
@@ -268,7 +269,7 @@ internal fun GuidePageView(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 20.dp)
-            .readerBlankTap(onBlankTap),
+            .readerBlankTap { _ -> onBlankTap() },
     ) {
         Text(
             state.chapterTitle,
@@ -339,16 +340,24 @@ internal fun TextPageView(
     focus: SentenceFocus?,
     onTranslate: (String, SentenceUi) -> Unit,
     onSentenceLongPress: (String, SentenceUi) -> Unit,
-    onBlankTap: () -> Unit,
+    /** T183: blank tap in page coordinates; routes into the page-turn bands. */
+    onBlankTapAt: (pageX: Float) -> Unit,
 ) {
     val scroll = rememberScrollState()
     val horizontalPadding = state.preference.pageMargin.horizontalPadding()
+    val density = LocalDensity.current
     val atEnd by remember { derivedStateOf { scroll.value >= scroll.maxValue - 8 } }
     val scrollable = page.scrollable || expandedTranslation != null
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // The tap layer has to sit inside the scrolling column: a scrollable
         // page swallows taps before a page-level handler can see them.
         val columnMinHeight = (maxHeight - 38.dp).coerceAtLeast(0.dp)
+        // T183: page-relative x of the text block. The column is centred and
+        // capped at 760dp, so this stays correct on tablets too.
+        val pageWidthPx = constraints.maxWidth
+        val columnWidthPx = minOf(pageWidthPx, with(density) { 760.dp.roundToPx() })
+        val textLeftPx = (pageWidthPx - columnWidthPx) / 2f +
+            with(density) { horizontalPadding.toPx() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -362,7 +371,7 @@ internal fun TextPageView(
                     .widthIn(max = 760.dp)
                     .heightIn(min = columnMinHeight)
                     .padding(horizontal = horizontalPadding, vertical = 10.dp)
-                    .readerBlankTap(onBlankTap),
+                    .readerBlankTap { offset -> onBlankTapAt(textLeftPx + offset.x) },
             ) {
                 page.chunks.forEach { chunk ->
                     ParagraphChunkView(
@@ -375,6 +384,8 @@ internal fun TextPageView(
                         onAnalysis = onAnalysis,
                         onTranslate = onTranslate,
                         onSentenceLongPress = onSentenceLongPress,
+                        onBlankTapInPage = onBlankTapAt,
+                        textLeftInPagePx = textLeftPx,
                     )
                 }
             }
@@ -440,9 +451,13 @@ internal fun ParagraphChunkView(
     onAnalysis: (SentenceUi) -> Unit,
     onTranslate: (String, SentenceUi) -> Unit,
     onSentenceLongPress: (String, SentenceUi) -> Unit,
+    onBlankTapInPage: ((Float) -> Unit)? = null,
+    textLeftInPagePx: Float = 0f,
 ) {
     val paragraph = state.paragraphs.firstOrNull { it.id == chunk.paragraphId } ?: return
-    if (chunk.sentenceStart == 0) Spacer(Modifier.height(22.dp))
+    if (chunk.sentenceStart == 0) {
+        Spacer(Modifier.height(state.preference.paragraphSpacing.verticalGap()))
+    }
     val end = chunk.sentenceEndExclusive.coerceAtMost(paragraph.sentences.size)
     if (chunk.sentenceStart >= end) return
     val chunkSentences = paragraph.sentences.subList(chunk.sentenceStart, end)
@@ -466,6 +481,8 @@ internal fun ParagraphChunkView(
             onAnalysis = onAnalysis,
             onTranslate = onTranslate,
             onSentenceLongPress = onSentenceLongPress,
+            onBlankTapInPage = onBlankTapInPage,
+            textLeftInPagePx = textLeftInPagePx,
         )
     } else {
         ParagraphText(
@@ -483,6 +500,8 @@ internal fun ParagraphChunkView(
             onAnalysis = onAnalysis,
             onTranslate = onTranslate,
             onSentenceLongPress = onSentenceLongPress,
+            onBlankTapInPage = onBlankTapInPage,
+            textLeftInPagePx = textLeftInPagePx,
         )
         TranslationExpansion(expandedTranslation?.zh.orEmpty())
         if (expandedIndex + 1 < chunkSentences.size) {
@@ -501,6 +520,8 @@ internal fun ParagraphChunkView(
                 onAnalysis = onAnalysis,
                 onTranslate = onTranslate,
                 onSentenceLongPress = onSentenceLongPress,
+                onBlankTapInPage = onBlankTapInPage,
+                textLeftInPagePx = textLeftInPagePx,
             )
         }
     }
@@ -569,7 +590,7 @@ internal fun TextScrollView(
                 .fillMaxHeight()
                 .verticalScroll(scroll)
                 .padding(horizontal = horizontalPadding, vertical = 10.dp)
-                .readerBlankTap(onBlankTap),
+                .readerBlankTap { _ -> onBlankTap() },
         ) {
             state.paragraphs.forEach { paragraph ->
             Box(
@@ -594,7 +615,7 @@ internal fun TextScrollView(
                     onSentenceLongPress = onSentenceLongPress,
                 )
             }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(state.preference.paragraphSpacing.verticalGap()))
         }
         Spacer(Modifier.height(8.dp))
         Button(onClick = onEnterQuiz, modifier = Modifier.fillMaxWidth()) {
@@ -625,7 +646,7 @@ internal fun QuizPageView(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 14.dp)
-            .readerBlankTap(onBlankTap),
+            .readerBlankTap { _ -> onBlankTap() },
     ) {
         Text(
             strings.pageQuiz.format(index + 1, total),

@@ -67,6 +67,9 @@ class DownloadedBooks(private val root: Path) {
         Files.newDirectoryStream(booksDir).use { stream ->
             for (entry in stream) {
                 if (!entry.isDirectory()) continue
+                // `.book.tmp` / `.book.old` are staging directories used while an
+                // install swaps versions; they must never become shelf entries.
+                if (entry.fileName.toString().startsWith(".")) continue
                 val meta = entry.resolve("installed.json")
                 if (!meta.exists()) continue
                 runCatching {
@@ -85,10 +88,23 @@ class DownloadedBooks(private val root: Path) {
         }.getOrNull()
     }
 
+    /**
+     * Install or replace one book.
+     *
+     * The swap is staged: the new copy is written to a temp directory first, the
+     * old directory is moved aside, and only then does the temp become the live
+     * one. If that last move fails the old copy is put back, so a failed update
+     * never leaves the reader with neither version. The index is derived and
+     * rebuilt atomically afterwards; a rebuild failure is retried on the next
+     * launch instead of destroying the previous index.
+     */
     fun install(packageFile: BookPackage, meta: InstalledBook): InstalledBook {
+        booksDir.createDirectories()
         val target = booksDir.resolve(meta.bookId)
         val temp = booksDir.resolve(".${meta.bookId}.tmp")
+        val previous = booksDir.resolve(".${meta.bookId}.old")
         temp.toFile().deleteRecursively()
+        previous.toFile().deleteRecursively()
         temp.createDirectories()
         temp.resolve("book.json").writeText(
             PagelenceJson.encodeToString(Book.serializer(), packageFile.book),
@@ -109,10 +125,24 @@ class DownloadedBooks(private val root: Path) {
             PagelenceJson.encodeToString(InstalledBook.serializer(), meta),
             Charsets.UTF_8,
         )
-        target.toFile().deleteRecursively()
-        Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
-        rebuildManifest()
+        val hadPrevious = target.isDirectory()
+        if (hadPrevious) move(target, previous)
+        try {
+            move(temp, target)
+        } catch (error: Exception) {
+            if (hadPrevious) runCatching { move(previous, target) }
+            temp.toFile().deleteRecursively()
+            throw error
+        }
+        runCatching { rebuildManifest() }
+        previous.toFile().deleteRecursively()
         return meta
+    }
+
+    /** Rename, falling back to a replace when the filesystem refuses an atomic move. */
+    private fun move(from: Path, to: Path) {
+        runCatching { Files.move(from, to, StandardCopyOption.ATOMIC_MOVE) }
+            .getOrElse { Files.move(from, to, StandardCopyOption.REPLACE_EXISTING) }
     }
 
     fun remove(bookId: String): Boolean {
@@ -123,18 +153,33 @@ class DownloadedBooks(private val root: Path) {
         return true
     }
 
-    /** Rebuild `books-index.json` so `FileContentRepository` can index downloads. */
+    /**
+     * Rebuild `books-index.json` from the installed directories.
+     *
+     * One unreadable book is skipped rather than failing the whole rebuild: the
+     * index is what makes the rest of the shelf visible, and a broken download
+     * must not hide the books that still work.
+     */
     fun rebuildManifest() {
         root.createDirectories()
         booksDir.createDirectories()
         val summaries = list().mapNotNull { installed ->
-            book(installed.bookId)?.let { summarize(it, installed.bookId) }
+            runCatching {
+                book(installed.bookId)?.let { summarize(it, installed.bookId) }
+            }.getOrNull()
         }
         val manifest = ContentManifest(books = summaries)
-        root.resolve("books-index.json").writeText(
+        writeAtomically(
+            root.resolve("books-index.json"),
             PagelenceJson.encodeToString(ContentManifest.serializer(), manifest),
-            Charsets.UTF_8,
         )
+    }
+
+    /** Temp file + rename, so a crash mid-write cannot leave a half-written index. */
+    private fun writeAtomically(target: Path, text: String) {
+        val temp = target.resolveSibling("${target.fileName}.tmp")
+        temp.writeText(text, Charsets.UTF_8)
+        move(temp, target)
     }
 
     private fun summarize(book: Book, bookId: String): BookSummary {

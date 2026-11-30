@@ -84,7 +84,13 @@ sync-backups/         服务器不返回 ETag 时，覆盖前的远端副本（�
 - 远端不存在 → `If-None-Match: *`；用户确认覆盖才不带条件（当前无手动覆盖入口）。
 - 412 → 重新 GET、重新判定、重新合并，最多 3 次尝试；不是拿新 ETag 重发旧合并结果。
 - 服务器不返回 ETag → 覆盖前把远端内容写入 `sync-backups/`（保留 3 份），
-  并在结果提示「服务器不支持条件写」。
+  并在结果提示「服务器不支持条件写」。**这份本地副本写不进去（目录不可建、磁盘满）
+  时本轮直接失败（`REMOTE_BACKUP_FAILED`），不发无条件 PUT**：没有退路的覆盖不能做。
+- 远端文件来自更新的 App 版本（`schemaVersion` 高于本版）→ 本轮失败
+  （`REMOTE_FUTURE_VERSION`），远端原字节保留、本机不动，提示先升级 App。
+- 远端不是进度文档（没有 `books` 映射，例如别家的 JSON）→ 失败（`REMOTE_DECODE`），
+  绝不把它当成「空进度」再写回。同步、导入与本地加载共用
+  `ReadingStateCodec.read` 的同一套判断。
 - HEAD 被 405/501 拒绝 → `GET Range: bytes=0-0`，206 时从 `Content-Range` 取总长。
 - PUT 409 → 逐级 MKCOL 后重试一次。
 - 下载同时用 `Content-Length` 与流式计数限量（20 MB），超限立即断开。
@@ -115,13 +121,14 @@ sync-backups/         服务器不返回 ETag 时，覆盖前的远端副本（�
 
 - 导出就是当前 `state.json`（`StateTransfer.export`），走系统文件选择器写 JSON，
   默认文件名 `pagelence-backup-YYYYMMDD-HHmm.json`。
-- 导入先 `ReadingStateCodec.decode`（含 v1→v2 迁移），读取上限 5 MB；损坏 JSON、
-  更高 `schemaVersion`、超限都在写库前拒绝并给出各自原因，原状态不变。
+- 导入先 `ReadingStateCodec.read`（含 v1→v2 迁移），读取上限 5 MB；损坏 JSON、
+  更高 `schemaVersion`、不是进度文档、超限都在写库前拒绝并给出各自原因，原状态不变。
 - 选完文件先显示预览（书数、已读单元数、生词卡数、等级、文档 `updatedAt`），
   用户确认后才写库。
 - 默认「合并」：与本地进度合并，导出之后新读的进度与卡片仍在。
-- 可选「覆盖」：二次确认后整份替换，保留本机 `deviceId`，替换前写 `state.json.bak`；
-  备份写失败则取消覆盖。
+- 可选「覆盖」：二次确认后整份替换，保留本机 `deviceId`，替换前把文档与未合并的页日志
+  写成 `state.json.import.bak` / `reader-position.json.import.bak`（与启动用的 `.bak` 分开）；
+  备份写失败则取消覆盖。导入前快照可在「同步与备份」页确认后恢复。
 - 没有配置同步的用户也能用这条路径换机或备份。
 
 ## 七、服务商地址

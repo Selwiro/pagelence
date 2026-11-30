@@ -37,6 +37,7 @@ import com.pagelence.uieink.components.InkTextButton
 import com.pagelence.uieink.components.InkTopBar
 import com.pagelence.uieink.theme.LocalInkColors
 import com.pagelence.uieink.theme.LocalInkTypography
+import com.pagelence.uieink.theme.InkPagePadding
 
 /**
  * 书城：随包书单、自定义源书目、已下载管理与书源设置。
@@ -100,13 +101,13 @@ fun EinkStoreScreen(
                 SourceRow(strings, source, onToggleSource, onDeleteSource)
                 InkDivider()
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp)) {
                 InkButton(strings.storeAddSource, onClick = { showAddSource = !showAddSource })
             }
             if (showAddSource) {
                 InkTextField(strings.storeSourceName, sourceName, { sourceName = it })
                 InkTextField(strings.storeSourceUrl, sourceUrl, { sourceUrl = it })
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 6.dp)) {
                     InkButton(
                         label = strings.annotationSave,
                         onClick = {
@@ -121,14 +122,14 @@ fun EinkStoreScreen(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp)) {
                 InkButton(strings.importBook, onClick = onImportLocal)
             }
             InkText(
                 strings.storeSourceInvalid,
                 style = typography.caption,
                 color = colors.inkMuted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 4.dp),
             )
             Spacer(Modifier.height(24.dp))
         }
@@ -144,7 +145,7 @@ private fun BuiltInRow(
 ) {
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 12.dp)) {
         InkText(book.title, style = typography.title, maxLines = 2)
         Spacer(Modifier.height(4.dp))
         val meta = listOfNotNull(
@@ -182,7 +183,7 @@ private fun RemoteBookRow(
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
     val downloading = store.downloadingId == book.id
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 12.dp)) {
         InkText(book.title, style = typography.title, maxLines = 2)
         Spacer(Modifier.height(4.dp))
         InkText(
@@ -227,7 +228,7 @@ private fun InstalledRow(
 ) {
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 12.dp)) {
         InkText(book.title, style = typography.title, maxLines = 2)
         Spacer(Modifier.height(4.dp))
         val meta = listOfNotNull(
@@ -258,7 +259,7 @@ private fun SourceRow(
     onToggle: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp)) {
         InkTextButton(
             label = if (source.enabled) "■" else "□",
             onClick = { onToggle(source.id, !source.enabled) },
@@ -296,12 +297,14 @@ fun EinkSyncScreen(
     onImport: () -> Unit,
     onConfirmImport: (Boolean) -> Unit,
     onCancelImport: () -> Unit,
+    onRestoreImportBackup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val copy = strings.syncCopy
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
     var password by remember { mutableStateOf("") }
+    var confirmRestore by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize()) {
         InkTopBar(title = copy.title, subtitle = copy.subtitle, backLabel = strings.back, onBack = onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -311,9 +314,9 @@ fun EinkSyncScreen(
                     sync.status ?: copy.statusConfigured,
                     style = typography.ui,
                     color = if (sync.tone == com.pagelence.uim3.model.SyncTone.ERROR) colors.ink else colors.inkSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 4.dp),
                 )
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp)) {
                     InkButton(strings.syncCopy.syncNow, onClick = onSyncNow, primary = true, enabled = !sync.busy)
                 }
             }
@@ -328,7 +331,7 @@ fun EinkSyncScreen(
                 placeholder = if (sync.hasPassword) copy.passwordStored else copy.passwordHint,
             )
             InkSelectRow(copy.allowHttp, sync.allowHttp, { onAllowHttp(!sync.allowHttp) }, description = copy.allowHttpHint)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp)) {
                 InkButton(
                     label = copy.saveAndTest,
                     onClick = { onSave(password); password = "" },
@@ -337,17 +340,45 @@ fun EinkSyncScreen(
                 )
             }
             if (sync.configured) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 4.dp)) {
                     InkTextButton(copy.disable, onClick = onDisable)
                 }
             }
             InkDivider()
             InkSectionLabel(copy.sectionBackup)
-            InkText(copy.backupHint, style = typography.caption, color = colors.inkMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            InkText(copy.backupHint, style = typography.caption, color = colors.inkMuted, modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 4.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp)) {
                 InkButton(copy.export, onClick = onExport)
                 Spacer(Modifier.height(0.dp))
                 InkTextButton(copy.import, onClick = onImport)
+            }
+            if (sync.hasImportBackup) {
+                if (confirmRestore) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 6.dp)) {
+                        InkText(copy.restoreImportTitle, style = typography.ui)
+                        InkText(
+                            copy.restoreImportBody,
+                            style = typography.caption,
+                            color = colors.inkSecondary,
+                            modifier = Modifier.padding(vertical = 6.dp),
+                        )
+                        Row {
+                            InkButton(
+                                label = copy.restoreImport,
+                                onClick = {
+                                    confirmRestore = false
+                                    onRestoreImportBackup()
+                                },
+                                primary = true,
+                            )
+                            InkTextButton(copy.cancel, onClick = { confirmRestore = false })
+                        }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 4.dp)) {
+                        InkTextButton(copy.restoreImport, onClick = { confirmRestore = true })
+                    }
+                }
             }
             sync.importPreview?.let { preview ->
                 ImportPreviewBlock(strings, preview, onConfirmImport, onCancelImport)
@@ -374,7 +405,7 @@ private fun InkSegment(
     ).forEach { (provider, label) ->
         InkSelectRow(label, sync.provider == provider, { onProvider(provider) })
     }
-    InkText(copy.providerHint, style = LocalInkTypography.current.caption, color = LocalInkColors.current.inkMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+    InkText(copy.providerHint, style = LocalInkTypography.current.caption, color = LocalInkColors.current.inkMuted, modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 2.dp))
     InkDivider()
 }
 
@@ -389,14 +420,16 @@ private fun ImportPreviewBlock(
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
     InkDivider()
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.padding(horizontal = InkPagePadding, vertical = 10.dp)) {
         InkText(copy.importPreviewTitle, style = typography.uiStrong)
         Spacer(Modifier.height(6.dp))
-        InkText("${copy.importPreviewBooks}: ${preview.books}", style = typography.ui)
-        InkText("${copy.importPreviewUnits}: ${preview.readUnits}", style = typography.ui)
-        InkText("${copy.importPreviewCards}: ${preview.cards}", style = typography.ui)
-        preview.level?.let { InkText("${copy.importPreviewLevel}: $it", style = typography.ui) }
-        InkText("${copy.importPreviewUpdatedAt}: ${preview.updatedAt}", style = typography.ui)
+        // The copy strings already carry their `%d` / `%s` placeholder; the
+        // phone dialog formats them, so appending values printed "%d: 4".
+        InkText(copy.importPreviewBooks.format(preview.books), style = typography.ui)
+        InkText(copy.importPreviewUnits.format(preview.readUnits), style = typography.ui)
+        InkText(copy.importPreviewCards.format(preview.cards), style = typography.ui)
+        preview.level?.let { InkText(copy.importPreviewLevel.format(it), style = typography.ui) }
+        InkText(copy.importPreviewUpdatedAt.format(preview.updatedAt), style = typography.ui)
         Spacer(Modifier.height(6.dp))
         InkText(copy.importPreviewHint, style = typography.caption, color = colors.inkMuted)
         Spacer(Modifier.height(8.dp))

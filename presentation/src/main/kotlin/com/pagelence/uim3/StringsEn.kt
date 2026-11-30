@@ -167,9 +167,9 @@ object EnStrings : Strings {
     override val typographySummary: String get() = "%1\$s · %2\$s"
     override val typographyPreview: String get() = "Live preview"
     override val einkTypographyHint: String get() =
-        "Size, line spacing and margins only change the body and its translations; progress, marks and quizzes stay as they are."
+        "Size, line spacing, paragraph spacing and margins only change the body and its translations; progress, marks and quizzes stay as they are."
     override val typographyHint: String get() =
-        "These four change body text and sentence translations only, not progress, notes or quizzes."
+        "These settings change body text and sentence translations only, not progress, notes or quizzes."
     override val typographySample: String get() =
         "Every morning the doctor opened the windows, fed the animals, and read for a while before breakfast."
     override val typographySampleZh: String get() = "每天早晨，医生打开窗户，喂完动物，读一会儿书再吃早饭。"
@@ -195,6 +195,7 @@ object EnStrings : Strings {
     override val fontSans: String get() = "Sans"
     override val fontSerif: String get() = "Serif"
     override val lineSpacing: String get() = "Line spacing"
+    override val paragraphSpacing: String get() = "Paragraph spacing"
     override val lineSpacingCompact: String get() = "Compact"
     override val lineSpacingNormal: String get() = "Default"
     override val lineSpacingRelaxed: String get() = "Relaxed"
@@ -202,6 +203,16 @@ object EnStrings : Strings {
     override val pageMarginNarrow: String get() = "Narrow"
     override val pageMarginNormal: String get() = "Default"
     override val pageMarginWide: String get() = "Wide"
+    override val tapTurnZone: String get() = "Tap to turn"
+    override val tapTurnZoneOff: String get() = "Off"
+    override val tapTurnZoneNarrow: String get() = "Narrow"
+    override val tapTurnZoneStandard: String get() = "Standard"
+    override val tapTurnZoneWide: String get() = "Wide"
+    override val tapTurnHint: String get() =
+        "Blank space only: tap the left blank for the previous page, the right blank for the next, and the middle blank for the menu. Tapping a word still looks it up."
+    override val leftHanded: String get() = "Left-handed"
+    override val leftHandedOff: String get() = "Off"
+    override val leftHandedOn: String get() = "On"
     override val refreshStrength: String get() = "Refresh strength"
     override val refreshLight: String get() = "Light (less flash, more ghosting)"
     override val refreshStandard: String get() = "Standard"
@@ -655,12 +666,18 @@ private val EnAboutCopy: AboutCopy = AboutCopy(
         AboutSection(
             title = "Where your data lives",
             paragraphs = listOf(
-                "Reading progress, word cards and preferences are stored only in this app's private storage " +
-                    "on this device, mainly in a single state.json file. Book packages you download yourself " +
-                    "live in the same private directory. There are no accounts and no developer server, so your " +
-                    "reading records are never sent to us.",
-                "Uninstalling the app or clearing its data removes this. Whether Android system backup includes " +
-                    "app data is up to your device settings.",
+                "By default everything stays in this app's private storage on this device: reading progress, " +
+                    "word cards, bookmarks/notes, lookup history and preferences in a single state.json file, " +
+                    "plus a small page-position journal and any book packages you download yourself. There are " +
+                    "no accounts and no developer server, so your reading records are never sent to us.",
+                "If you enter your own WebDAV address under Sync & backup and enable it, the app uploads " +
+                    "state.json to that server for multi-device resume and recovery. You provide the address and " +
+                    "password; the password is encrypted with the Android Keystore on this device. Nothing is " +
+                    "uploaded while sync is not configured.",
+                "Uninstalling the app or clearing its data removes local content. Whether Android cloud backup " +
+                    "includes progress, sync baselines and source settings is up to your system settings; " +
+                    "downloaded book packages and the full dictionary are not backed up and must be imported " +
+                    "or downloaded again on a new device.",
             ),
         ),
         AboutSection(
@@ -677,8 +694,14 @@ private val EnAboutCopy: AboutCopy = AboutCopy(
         AboutSection(
             title = "When the app connects",
             paragraphs = listOf(
-                "The app contacts a book source only when you tap Refresh or Download, over HTTPS. The request " +
-                    "includes that source's address; reading progress and word cards are never uploaded.",
+                "Book sources and the dictionary: the app contacts the address you configured only when you tap " +
+                    "Refresh or Download, over HTTPS. The request includes that address; reading progress and " +
+                    "word cards are never uploaded.",
+                "WebDAV sync: the app goes online only after you configure and enable it. It syncs when the app " +
+                    "returns to the foreground and, throttled, after each local write. Both directions carry " +
+                    "state.json only (progress, word cards, bookmarks/notes, lookup history, preferences and " +
+                    "level); book text, the dictionary, source settings and the sync password are never uploaded. " +
+                    "Turning sync off stops the requests.",
                 "The default source stays hidden and is not requested until its hosting is live. The " +
                     "update button opens the release page in your browser; the app itself does not query a server.",
             ),

@@ -28,6 +28,7 @@ import com.pagelence.uieink.components.InkTextButton
 import com.pagelence.uieink.components.InkTopBar
 import com.pagelence.uieink.theme.LocalInkColors
 import com.pagelence.uieink.theme.LocalInkTypography
+import com.pagelence.uieink.theme.InkPagePadding
 
 /**
  * 墨水屏书架：只有「在读 / 已读完」两段列表，不做封面墙——墨水屏上封面缩略图
@@ -67,7 +68,7 @@ fun EinkShelfScreen(
                 InkButton(
                     label = strings.retry,
                     onClick = onRetry,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = InkPagePadding),
                 )
             }
             library.books.isEmpty() && library.finished.isEmpty() && unreadBuiltIn.isEmpty() -> {
@@ -134,7 +135,7 @@ private fun ShelfRow(
 ) {
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 14.dp)) {
         InkText(book.title, style = typography.title, maxLines = 2)
         if (book.subtitle.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
@@ -182,7 +183,7 @@ private fun BuiltInRow(
 ) {
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 14.dp)) {
         InkText(book.title, style = typography.title, maxLines = 2)
         book.description?.takeIf { it.isNotBlank() }?.let {
             Spacer(Modifier.height(4.dp))

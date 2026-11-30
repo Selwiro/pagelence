@@ -23,6 +23,7 @@ import com.pagelence.uieink.components.InkTextButton
 import com.pagelence.uieink.components.InkTopBar
 import com.pagelence.uieink.theme.LocalInkColors
 import com.pagelence.uieink.theme.LocalInkTypography
+import com.pagelence.uieink.theme.InkPagePadding
 
 /**
  * 书内搜索：检索原句与已有句译，点结果跳回该句所在页。
@@ -54,7 +55,7 @@ fun EinkSearchScreen(
             onValueChange = onQuery,
             placeholder = strings.searchHint,
         )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding)) {
             InkText(
                 when {
                     !search.hasSearched -> strings.searchPrompt

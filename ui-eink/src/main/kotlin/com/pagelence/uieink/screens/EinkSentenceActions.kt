@@ -23,6 +23,7 @@ import com.pagelence.uieink.components.InkTextField
 import com.pagelence.uieink.components.InkTopBar
 import com.pagelence.uieink.theme.LocalInkColors
 import com.pagelence.uieink.theme.LocalInkTypography
+import com.pagelence.uieink.theme.InkPagePadding
 
 /**
  * 句级标注页：书签、划线、笔记。
@@ -54,10 +55,10 @@ fun EinkSentenceActionsPage(
             InkText(
                 quote,
                 style = typography.body,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 12.dp),
             )
             InkDivider()
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Column(Modifier.padding(horizontal = InkPagePadding, vertical = 10.dp)) {
                 InkButton(
                     label = if (bookmarked) strings.annotationRemoveBookmark else strings.annotationAddBookmark,
                     onClick = onToggleBookmark,
@@ -78,7 +79,7 @@ fun EinkSentenceActionsPage(
                 placeholder = strings.annotationNoteHint,
                 singleLine = false,
             )
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(horizontal = InkPagePadding, vertical = 6.dp)) {
                 InkButton(
                     label = strings.annotationSave,
                     onClick = {

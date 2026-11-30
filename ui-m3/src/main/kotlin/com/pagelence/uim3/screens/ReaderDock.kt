@@ -66,9 +66,11 @@ import com.pagelence.core.prefs.FontSize
 import com.pagelence.core.prefs.GuideMode
 import com.pagelence.core.prefs.LineSpacing
 import com.pagelence.core.prefs.PageMargin
+import com.pagelence.core.prefs.ParagraphSpacing
 import com.pagelence.core.prefs.Preferences
 import com.pagelence.core.prefs.ReaderLayout
 import com.pagelence.core.prefs.ReadingFont
+import com.pagelence.core.prefs.TapTurnZone
 import com.pagelence.uim3.Strings
 import com.pagelence.uim3.components.ChoiceSheet
 import com.pagelence.uim3.components.PagelenceIcons
@@ -105,7 +107,10 @@ internal fun ReaderDockOverlay(
     onFontSize: (FontSize) -> Unit,
     onPageMargin: (PageMargin) -> Unit,
     onLineSpacing: (LineSpacing) -> Unit,
+    onParagraphSpacing: (ParagraphSpacing) -> Unit,
     onReadingFont: (ReadingFont) -> Unit,
+    onTapTurnZone: (TapTurnZone) -> Unit,
+    onLeftHanded: (Boolean) -> Unit,
     onReaderLayout: (ReaderLayout) -> Unit,
     onDefinitionMode: (DefinitionMode) -> Unit,
     onGuideMode: (GuideMode) -> Unit,
@@ -163,7 +168,10 @@ internal fun ReaderDockOverlay(
                         onFontSize = onFontSize,
                         onPageMargin = onPageMargin,
                         onLineSpacing = onLineSpacing,
+                        onParagraphSpacing = onParagraphSpacing,
                         onReadingFont = onReadingFont,
+                        onTapTurnZone = onTapTurnZone,
+                        onLeftHanded = onLeftHanded,
                         onReaderLayout = onReaderLayout,
                         onDefinitionMode = onDefinitionMode,
                         onGuideMode = onGuideMode,
@@ -272,7 +280,10 @@ private fun ReaderSettingsPanel(
     onFontSize: (FontSize) -> Unit,
     onPageMargin: (PageMargin) -> Unit,
     onLineSpacing: (LineSpacing) -> Unit,
+    onParagraphSpacing: (ParagraphSpacing) -> Unit,
     onReadingFont: (ReadingFont) -> Unit,
+    onTapTurnZone: (TapTurnZone) -> Unit,
+    onLeftHanded: (Boolean) -> Unit,
     onReaderLayout: (ReaderLayout) -> Unit,
     onDefinitionMode: (DefinitionMode) -> Unit,
     onGuideMode: (GuideMode) -> Unit,
@@ -328,6 +339,16 @@ private fun ReaderSettingsPanel(
                 selected = preference.lineSpacing,
                 onSelect = onLineSpacing,
             )
+            InlineChoiceRow(
+                label = strings.paragraphSpacing,
+                options = listOf(
+                    ParagraphSpacing.COMPACT to strings.lineSpacingCompact,
+                    ParagraphSpacing.NORMAL to strings.lineSpacingNormal,
+                    ParagraphSpacing.RELAXED to strings.lineSpacingRelaxed,
+                ),
+                selected = preference.paragraphSpacing,
+                onSelect = onParagraphSpacing,
+            )
             // Typography choices are used while reading, so their options stay
             // on one line; meaning language and guide mode are occasional, so a
             // compact row opens a picker sheet instead.
@@ -349,6 +370,29 @@ private fun ReaderSettingsPanel(
                 selected = preference.readerLayout,
                 onSelect = onReaderLayout,
             )
+            if (preference.readerLayout != ReaderLayout.SCROLL) {
+                // T183: only paged reading has blank zones to tap.
+                InlineChoiceRow(
+                    label = strings.tapTurnZone,
+                    options = listOf(
+                        TapTurnZone.OFF to strings.tapTurnZoneOff,
+                        TapTurnZone.NARROW to strings.tapTurnZoneNarrow,
+                        TapTurnZone.STANDARD to strings.tapTurnZoneStandard,
+                        TapTurnZone.WIDE to strings.tapTurnZoneWide,
+                    ),
+                    selected = preference.tapTurnZone,
+                    onSelect = onTapTurnZone,
+                )
+                InlineChoiceRow(
+                    label = strings.leftHanded,
+                    options = listOf(
+                        false to strings.leftHandedOff,
+                        true to strings.leftHandedOn,
+                    ),
+                    selected = preference.leftHanded,
+                    onSelect = onLeftHanded,
+                )
+            }
             PickerRow(
                 label = strings.definitionMode,
                 value = definitionModeLabel(strings, preference.definitionMode),
@@ -513,7 +557,7 @@ private fun guideModeLabel(strings: Strings, mode: GuideMode): String = when (mo
  * swallow the tap on a scrollable page.
  */
 @Composable
-internal fun Modifier.readerBlankTap(onTap: () -> Unit): Modifier {
+internal fun Modifier.readerBlankTap(onTap: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier {
     val current = rememberUpdatedState(onTap)
     return pointerInput(Unit) {
         awaitEachGesture {
@@ -528,7 +572,9 @@ internal fun Modifier.readerBlankTap(onTap: () -> Unit): Modifier {
                 if ((change.position - start).getDistance() > slop) moved = true
                 if (!change.pressed) up = change
             }
-            if (up != null && !moved && !up.isConsumed) current.value()
+            // The offset lets page-level callers route blank taps into the
+            // left/right page-turn bands (T183) instead of always opening the menu.
+            if (up != null && !moved && !up.isConsumed) current.value(start)
         }
     }
 }

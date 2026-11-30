@@ -269,6 +269,53 @@ class ReadingStateCodecTest {
     }
 
     @Test
+    fun `read refuses JSON that is not a progress document`() {
+        val arbitrary = """{"deviceId":"d","updatedAt":"2026-11-21T10:00:00Z","something":1}"""
+        // Decoding alone would turn this into an all-defaults state ("nothing read
+        // yet"), which is what let a sync adopt an empty document.
+        assertNotNull(ReadingStateCodec.decode(arbitrary))
+        assertEquals(ReadingStateCodec.Read.NotProgress, ReadingStateCodec.read(arbitrary))
+        assertEquals(ReadingStateCodec.Read.NotProgress, ReadingStateCodec.read("[]"))
+    }
+
+    @Test
+    fun `read accepts an empty progress document and flags a future one`() {
+        val empty = """{"schemaVersion":2,"deviceId":"d","updatedAt":"2026-11-21T10:00:00Z","books":{}}"""
+        val ok = ReadingStateCodec.read(empty)
+        assertTrue(ok is ReadingStateCodec.Read.Ok)
+        assertTrue(ok.decoded.state.books.isEmpty())
+
+        val future = empty.replace("\"schemaVersion\":2", "\"schemaVersion\":3")
+        val read = ReadingStateCodec.read(future)
+        assertTrue(read is ReadingStateCodec.Read.Future)
+        assertEquals(3, read.decoded.sourceVersion)
+    }
+
+    @Test
+    fun `a book removed from the state is not restored from the raw document`() {
+        val json = """
+            {
+              "schemaVersion": 2,
+              "deviceId": "d",
+              "updatedAt": "2026-11-21T10:00:00Z",
+              "books": {
+                "kept": {"bookId": "kept", "paragraphId": "p1", "futureBookField": "x"},
+                "gone": {"bookId": "gone", "paragraphId": "p2"}
+              },
+              "futureTopLevel": {"a": 1}
+            }
+        """.trimIndent()
+        val decoded = assertNotNull(ReadingStateCodec.decode(json))
+        val kept = decoded.state.books.getValue("kept")
+
+        val encoded = ReadingStateCodec.encode(decoded.state.copy(books = mapOf("kept" to kept)), decoded.raw)
+
+        assertFalse(encoded.contains("\"gone\""), "a deleted book must stay deleted")
+        assertTrue(encoded.contains("futureBookField"), "unknown fields of a kept book survive")
+        assertTrue(encoded.contains("futureTopLevel"), "unknown top-level fields survive")
+    }
+
+    @Test
     fun `malformed documents decode to null`() {
         assertNull(ReadingStateCodec.decode("{not json"))
         assertNull(ReadingStateCodec.decode("[]"))

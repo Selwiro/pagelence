@@ -129,6 +129,12 @@ data class ReadingState(
      * documents decode to an empty list; one row per word per book.
      */
     val lookupHistory: List<LookupEntry> = emptyList(),
+    /**
+     * When the reader last cleared the lookup history, ISO-8601 UTC. Added on v2
+     * as an optional field. Without it a merge re-imported every remote row the
+     * reader had just deleted; entries older than this instant are dropped.
+     */
+    val lookupHistoryClearedAt: String? = null,
 ) {
     fun progress(bookId: String): BookProgress =
         books[bookId] ?: BookProgress(bookId = bookId)
@@ -220,6 +226,9 @@ object ProgressSemantics {
      * A stored [BookProgress.finishedAt] only survives when the sanitised unit
      * set still covers the book: a hand-edited document that removed a unit is
      * treated as "in progress" again instead of claiming a stale finish date.
+     * A complete book without a finish date (an older build marked the last unit
+     * read without stamping one) takes its `lastReadAt` as the date, so the
+     * ending page and achievements are not left without a day.
      */
     fun restore(saved: BookProgress?, index: ContentIndex): BookProgress {
         val bookId = index.book.id
@@ -236,7 +245,11 @@ object ProgressSemantics {
             readUnitIds = readUnitIds,
             lastReadAt = saved.lastReadAt,
             reader = saved.reader?.takeIf { it.unitId in index.unitIds },
-            finishedAt = saved.finishedAt?.takeIf { isComplete(readUnitIds, index) },
+            finishedAt = if (isComplete(readUnitIds, index)) {
+                saved.finishedAt ?: saved.lastReadAt
+            } else {
+                null
+            },
         )
     }
 
@@ -262,6 +275,19 @@ object ProgressSemantics {
         )
         return stamped(moved, index, now)
     }
+
+    /**
+     * Stamp the first finish date when [progress] already covers the book.
+     *
+     * Completion is a separate fact from "this unit is read": a reader can have
+     * every unit marked (browsing to a grammar page used to do that) while the
+     * book has no finish date, and the shelf then says "finished" while the
+     * ending page and achievements have no date. Callers stamp on the save that
+     * completes the book, and this also heals an older document whose date was
+     * lost the first time any completion save runs.
+     */
+    fun ensureCompletion(progress: BookProgress, index: ContentIndex, now: String): BookProgress =
+        stamped(progress, index, now)
 
     /** Mark a unit read without moving the position ("今天读到这里"). */
     fun markUnitRead(

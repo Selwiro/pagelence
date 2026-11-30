@@ -140,7 +140,11 @@ private fun AppContent(
     ) { uri -> uri?.let(viewModel::importState) }
     val atTabRoot = state.screen == rootScreen(state.tab)
     BackHandler(
-        enabled = state.levelPrompt != null || state.screen == Screen.ONBOARDING || !atTabRoot,
+        // 从阅读页点开生词卡（底栏根页）时也要接管返回：回阅读，而不是结束 Activity。
+        enabled = state.levelPrompt != null ||
+            state.screen == Screen.ONBOARDING ||
+            !atTabRoot ||
+            state.openedFromReader,
     ) {
         when {
             state.levelPrompt != null -> viewModel.dismissLevelPrompt()
@@ -179,7 +183,10 @@ private fun AppContent(
                     onFontSize = viewModel::setFontSize,
                     onPageMargin = viewModel::setPageMargin,
                     onLineSpacing = viewModel::setLineSpacing,
+                    onParagraphSpacing = viewModel::setParagraphSpacing,
                     onReadingFont = viewModel::setReadingFont,
+                    onTapTurnZone = viewModel::setTapTurnZone,
+                    onLeftHanded = viewModel::setLeftHanded,
                     onReaderLayout = viewModel::setReaderLayout,
                     onDefinitionMode = viewModel::setDefinitionMode,
                     onGuideMode = viewModel::setGuideMode,
@@ -244,7 +251,10 @@ private fun AppContent(
             onFontSize = viewModel::setFontSize,
             onReadingFont = viewModel::setReadingFont,
             onLineSpacing = viewModel::setLineSpacing,
+            onParagraphSpacing = viewModel::setParagraphSpacing,
             onPageMargin = viewModel::setPageMargin,
+            onTapTurnZone = viewModel::setTapTurnZone,
+            onLeftHanded = viewModel::setLeftHanded,
         )
 
         Screen.SETTINGS_DICTIONARY -> DictionaryScreen(
@@ -279,6 +289,7 @@ private fun AppContent(
             onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
             onConfirmImport = viewModel::confirmImport,
             onCancelImport = viewModel::cancelImport,
+            onRestoreImportBackup = viewModel::restoreImportBackup,
             onDismissNotice = viewModel::dismissSyncNotice,
         )
 

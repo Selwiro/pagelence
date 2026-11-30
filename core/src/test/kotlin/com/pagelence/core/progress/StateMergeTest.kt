@@ -7,6 +7,7 @@ import com.pagelence.core.prefs.Preferences
 import com.pagelence.core.wordcards.WordCard
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -27,6 +28,7 @@ class StateMergeTest {
             selfLevel: CefrLevel? = null,
             levelUpdatedAt: String? = null,
             lookups: List<LookupEntry> = emptyList(),
+            lookupHistoryClearedAt: String? = null,
         ): ReadingState = ReadingState(
             deviceId = deviceId,
             updatedAt = updatedAt,
@@ -36,6 +38,7 @@ class StateMergeTest {
             selfLevel = selfLevel,
             levelUpdatedAt = levelUpdatedAt,
             lookupHistory = lookups,
+            lookupHistoryClearedAt = lookupHistoryClearedAt,
         )
 
         fun lookup(term: String, at: String, sentenceNumber: Int = 1): LookupEntry = LookupEntry(
@@ -178,7 +181,28 @@ class StateMergeTest {
     }
 
     @Test
-    fun tombstoneWinsEvenWhenTheOtherSideEditedLater() {
+    fun anOlderLiveCopyDoesNotResurrectADeletedCard() {
+        val local = Fixture.state(
+            cards = listOf(
+                Fixture.card(
+                    id = "b::p1::h2",
+                    updatedAt = "2026-11-21T09:00:00Z",
+                    deletedAt = "2026-11-21T09:00:00Z",
+                ),
+            ),
+        )
+        val remote = Fixture.state(
+            deviceId = "device-b",
+            cards = listOf(
+                Fixture.card(id = "b::p1::h2", updatedAt = "2026-11-20T09:00:00Z", term = "stale"),
+            ),
+        )
+        val merged = StateMerge.merge(local, remote, base = null, Fixture.NOW, Fixture.TODAY).state
+        assertTrue(merged.wordCards.single().isDeleted, "the other device had not seen the deletion")
+    }
+
+    @Test
+    fun aNewerLiveCopyMeansTheCardWasCollectedAgain() {
         val local = Fixture.state(
             cards = listOf(
                 Fixture.card(
@@ -191,11 +215,13 @@ class StateMergeTest {
         val remote = Fixture.state(
             deviceId = "device-b",
             cards = listOf(
-                Fixture.card(id = "b::p1::h2", updatedAt = "2026-11-21T09:00:00Z", term = "resurrected"),
+                Fixture.card(id = "b::p1::h2", updatedAt = "2026-11-21T09:00:00Z", term = "recollected"),
             ),
         )
         val merged = StateMerge.merge(local, remote, base = null, Fixture.NOW, Fixture.TODAY).state
-        assertTrue(merged.wordCards.single().isDeleted)
+        val card = merged.wordCards.single()
+        assertFalse(card.isDeleted, "a deliberate re-collect is newer than the deletion")
+        assertEquals("recollected", card.term)
     }
 
     @Test
@@ -366,7 +392,7 @@ class StateMergeTest {
     }
 
     @Test
-    fun annotationsMergeByTombstoneThenUpdatedAt() {
+    fun annotationsMergeByUpdatedAtWithTombstonesAsTies() {
         val localNote = Annotation(
             id = "book::p1::1::note",
             bookId = "book",
@@ -402,9 +428,9 @@ class StateMergeTest {
         )
         val merged = result.state.annotations.associateBy { it.id }
         assertEquals("新", merged.getValue(localNote.id).note)
-        // The tombstone wins even though the other side edited it later.
-        assertEquals("2026-11-21T09:00:00Z", merged.getValue(localBookmark.id).deletedAt)
-        assertEquals(1, result.summary.annotationsUpdated)
+        // The bookmark was re-added later on the other device: the live copy wins.
+        assertEquals(null, merged.getValue(localBookmark.id).deletedAt)
+        assertEquals(2, result.summary.annotationsUpdated)
         assertEquals(0, result.summary.annotationsAdded)
         assertEquals(0, result.summary.annotationsDeleted)
     }
@@ -431,5 +457,45 @@ class StateMergeTest {
         assertEquals(listOf("sea", "boat", "bird"), result.state.lookupHistory.map { it.term })
         assertEquals(7, result.state.lookupHistory.first().sentenceNumber)
         assertEquals(2, result.summary.lookupsChanged)
+    }
+
+    @Test
+    fun `clearing the lookup history survives a merge with an older remote`() {
+        val local = Fixture.state(
+            deviceId = "device-a",
+            lookups = emptyList(),
+            lookupHistoryClearedAt = "2026-11-21T09:00:00Z",
+        )
+        val remote = Fixture.state(
+            deviceId = "device-b",
+            lookups = listOf(
+                Fixture.lookup("sea", "2026-11-20T08:00:00Z"),
+                Fixture.lookup("boat", "2026-11-21T10:00:00Z"),
+            ),
+        )
+
+        val result = StateMerge.merge(local, remote, base = null, Fixture.NOW, Fixture.TODAY)
+
+        // The remote row from before the clear is gone; the one after it stays.
+        assertEquals(listOf("boat"), result.state.lookupHistory.map { it.term })
+        assertEquals("2026-11-21T09:00:00Z", result.state.lookupHistoryClearedAt)
+    }
+
+    @Test
+    fun `a later clear wins over an earlier one`() {
+        val local = Fixture.state(
+            deviceId = "device-a",
+            lookupHistoryClearedAt = "2026-11-20T09:00:00Z",
+        )
+        val remote = Fixture.state(
+            deviceId = "device-b",
+            lookups = listOf(Fixture.lookup("sea", "2026-11-20T08:00:00Z")),
+            lookupHistoryClearedAt = "2026-11-21T09:00:00Z",
+        )
+
+        val result = StateMerge.merge(local, remote, base = null, Fixture.NOW, Fixture.TODAY)
+
+        assertTrue(result.state.lookupHistory.isEmpty())
+        assertEquals("2026-11-21T09:00:00Z", result.state.lookupHistoryClearedAt)
     }
 }

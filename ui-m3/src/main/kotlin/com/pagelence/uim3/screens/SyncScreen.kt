@@ -65,6 +65,7 @@ fun SyncScreen(
     onImport: () -> Unit,
     onConfirmImport: (overwrite: Boolean) -> Unit,
     onCancelImport: () -> Unit,
+    onRestoreImportBackup: () -> Unit,
     onDismissNotice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -72,6 +73,7 @@ fun SyncScreen(
     var password by rememberSaveable { mutableStateOf("") }
     var confirmDisable by rememberSaveable { mutableStateOf(false) }
     var confirmOverwrite by rememberSaveable { mutableStateOf(false) }
+    var confirmRestore by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.notice, state.noticeIsError) {
@@ -224,6 +226,13 @@ fun SyncScreen(
                 OutlinedButton(onClick = onExport, enabled = !state.busy) { Text(copy.export) }
                 OutlinedButton(onClick = onImport, enabled = !state.busy) { Text(copy.import) }
             }
+            if (state.hasImportBackup) {
+                TextButton(
+                    onClick = { confirmRestore = true },
+                    enabled = !state.busy,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                ) { Text(copy.restoreImport) }
+            }
 
             Text(
                 copy.help,
@@ -283,6 +292,25 @@ fun SyncScreen(
                     TextButton(onClick = onCancelImport) { Text(copy.cancel) }
                     TextButton(onClick = { onConfirmImport(false) }) { Text(copy.importMerge) }
                 }
+            },
+        )
+    }
+
+    if (confirmRestore) {
+        AlertDialog(
+            onDismissRequest = { confirmRestore = false },
+            title = { Text(copy.restoreImportTitle) },
+            text = { Text(copy.restoreImportBody) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmRestore = false
+                        onRestoreImportBackup()
+                    },
+                ) { Text(copy.restoreImport) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRestore = false }) { Text(copy.cancel) }
             },
         )
     }

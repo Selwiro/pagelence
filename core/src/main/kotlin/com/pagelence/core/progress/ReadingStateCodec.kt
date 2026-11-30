@@ -40,6 +40,34 @@ object ReadingStateCodec {
         val raw: JsonObject,
     )
 
+    /** Result of reading a file that may not be a progress document at all. */
+    sealed interface Read {
+        /** A document this build understands (possibly upgraded from v1). */
+        data class Ok(val decoded: Decoded) : Read
+
+        /** A progress document from a newer build: readable, never written back. */
+        data class Future(val decoded: Decoded) : Read
+
+        /** Valid JSON without a `books` map, e.g. some other app's file. */
+        data object NotProgress : Read
+    }
+
+    /**
+     * One shared acceptance check for sync, import and the local store.
+     *
+     * A progress document always carries a `books` object. Without that anchor a
+     * random JSON file (device id, timestamp, one unrelated field) decodes into
+     * an all-defaults state, which is indistinguishable from "the reader has
+     * nothing" and would let a sync overwrite a real document with an empty one.
+     */
+    fun read(json: String): Read {
+        val root = runCatching { PagelenceJson.parseToJsonElement(json) as? JsonObject }.getOrNull()
+            ?: return Read.NotProgress
+        if (root["books"] !is JsonObject) return Read.NotProgress
+        val decoded = decode(json) ?: return Read.NotProgress
+        return if (decoded.fromFuture) Read.Future(decoded) else Read.Ok(decoded)
+    }
+
     /**
      * Encode [state]. When [raw] is the document it was decoded from, top-level
      * and nested-object fields this build does not know are copied over, so an
@@ -55,22 +83,33 @@ object ReadingStateCodec {
      * Known values win; keys only present in [raw] (top level, or inside a
      * shared object such as one book entry) are kept. Arrays are replaced
      * wholesale because their element order is not stable enough to merge.
+     *
+     * `books` is an id-keyed map, not a fixed object: a key only in [raw] is a
+     * book this build no longer has (removed, or dropped by an import), so
+     * copying it back would resurrect a deleted record on the next write.
      */
-    private fun mergeUnknown(known: JsonObject, raw: JsonObject): JsonObject {
+    private fun mergeUnknown(known: JsonObject, raw: JsonObject, keepUnknownKeys: Boolean = true): JsonObject {
         val merged = LinkedHashMap<String, JsonElement>(known.size + 4)
         known.forEach { (key, value) ->
             val old = raw[key]
             merged[key] = if (value is JsonObject && old is JsonObject) {
-                mergeUnknown(value, old)
+                // Inside an id-keyed map (`books`) the keys are records, not
+                // fields: merging unknown keys there resurrects deleted books.
+                mergeUnknown(value, old, keepUnknownKeys = key !in ID_MAPS)
             } else {
                 value
             }
         }
-        raw.forEach { (key, value) ->
-            if (key !in merged) merged[key] = value
+        if (keepUnknownKeys) {
+            raw.forEach { (key, value) ->
+                if (key !in merged) merged[key] = value
+            }
         }
         return JsonObject(merged)
     }
+
+    /** Nested objects keyed by an id whose keys must never be merged back. */
+    private val ID_MAPS = setOf("books")
 
     /** Convenience for tests: the document's schemaVersion without full decode. */
     fun versionOf(json: String): Int {
@@ -97,6 +136,7 @@ object ReadingStateCodec {
             dailyActivity = DailyActivityRules.sanitize(decoded.dailyActivity),
             annotations = AnnotationRules.sanitize(decoded.annotations),
             lookupHistory = LookupHistoryRules.sanitize(decoded.lookupHistory),
+            lookupHistoryClearedAt = decoded.lookupHistoryClearedAt?.takeIf { it.isNotBlank() },
             preferences = decoded.preferences.copy(
                 dailyGoalMinutes = DailyGoal.sanitize(decoded.preferences.dailyGoalMinutes),
             ),

@@ -163,8 +163,8 @@ object ZhStrings : Strings {
     override val typography: String get() = "排版"
     override val typographySummary: String get() = "%1\$s · %2\$s"
     override val typographyPreview: String get() = "实时预览"
-    override val typographyHint: String get() = "这四项只影响正文与句译的排版，不改变进度、标注与测验。"
-    override val einkTypographyHint: String get() = "字号、行距与页边距只影响正文与句译的排版，不改变进度、标注与测验。"
+    override val typographyHint: String get() = "这些设置只影响正文与句译的排版，不改变进度、标注与测验。"
+    override val einkTypographyHint: String get() = "字号、行距、段间距与页边距只影响正文与句译的排版，不改变进度、标注与测验。"
     override val typographySample: String get() =
         "Every morning the doctor opened the windows, fed the animals, and read for a while before breakfast."
     override val typographySampleZh: String get() = "每天早晨，医生打开窗户，喂完动物，读一会儿书再吃早饭。"
@@ -190,6 +190,7 @@ object ZhStrings : Strings {
     override val fontSans: String get() = "无衬线"
     override val fontSerif: String get() = "衬线"
     override val lineSpacing: String get() = "行距"
+    override val paragraphSpacing: String get() = "段间距"
     override val lineSpacingCompact: String get() = "紧凑"
     override val lineSpacingNormal: String get() = "标准"
     override val lineSpacingRelaxed: String get() = "宽松"
@@ -197,6 +198,16 @@ object ZhStrings : Strings {
     override val pageMarginNarrow: String get() = "窄"
     override val pageMarginNormal: String get() = "标准"
     override val pageMarginWide: String get() = "宽"
+    override val tapTurnZone: String get() = "点击翻页"
+    override val tapTurnZoneOff: String get() = "关"
+    override val tapTurnZoneNarrow: String get() = "窄"
+    override val tapTurnZoneStandard: String get() = "标准"
+    override val tapTurnZoneWide: String get() = "宽"
+    override val tapTurnHint: String get() =
+        "只在正文留白上生效：点左侧空白翻上一页、点右侧空白翻下一页，点中间空白呼出菜单；点词仍然查词。"
+    override val leftHanded: String get() = "左手持机"
+    override val leftHandedOff: String get() = "关"
+    override val leftHandedOn: String get() = "开"
     override val refreshStrength: String get() = "刷新强度"
     override val refreshLight: String get() = "轻（少闪，残影多）"
     override val refreshStandard: String get() = "标准"
@@ -614,9 +625,13 @@ private val ZhAboutCopy: AboutCopy = AboutCopy(
         AboutSection(
             title = "数据保存在哪里",
             paragraphs = listOf(
-                "阅读进度、生词卡与阅读偏好只保存在这台设备的应用私有目录，主体是单文件 state.json；" +
-                    "你自己下载的书籍包也放在同一私有目录。应用没有账号体系，也没有开发者服务器，不会收到你的阅读记录。",
-                "卸载应用或清除应用数据会删除这些内容。Android 系统备份是否包含应用数据，由你在系统设置里决定。",
+                "默认只保存在这台设备的应用私有目录：阅读进度、生词卡、书签/笔记、查词历史与偏好写在单文件 " +
+                    "state.json，页面位置的轻量日志、你自己下载的书籍包也放在同一私有目录。应用没有账号体系，" +
+                    "也没有开发者服务器，不会收到你的阅读记录。",
+                "如果你在「同步与备份」里填了自己的 WebDAV 地址并启用，应用会把 state.json 上传到那台服务器，" +
+                    "用于多设备续读与恢复；地址和口令由你填写，口令用 Android Keystore 加密保存在本机。未配置时不会上传。",
+                "卸载应用或清除应用数据会删除本机内容。Android 系统云备份是否包含进度、同步基线与书源设置，由系统设置决定；" +
+                    "下载的书籍包与完整词表不在系统备份范围内，换机后需要重新导入或下载。",
             ),
         ),
         AboutSection(
@@ -630,8 +645,11 @@ private val ZhAboutCopy: AboutCopy = AboutCopy(
         AboutSection(
             title = "会联网的场景",
             paragraphs = listOf(
-                "只有在你点「刷新目录」或「下载」时，才会向你填写的书源地址发起 HTTPS 请求。" +
-                    "请求会带上该书源地址，不会上传阅读进度或生词卡。",
+                "书源与词表：只有在你点「刷新目录」或「下载」时，才会向你填写的书源地址或词表地址发起 HTTPS 请求。" +
+                    "请求会带上该地址，不会上传阅读进度或生词卡。",
+                "WebDAV 同步：只有在你配置并启用后才会联网。应用在回到前台、以及每次本机写入进度后（有节流）与你的服务器同步，" +
+                    "上传和下载的都是 state.json（进度、生词卡、书签/笔记、查词历史、偏好与等级）；不会上传书籍正文、" +
+                    "词表、书源设置或同步口令。关闭同步后不再请求。",
                 "默认书源在托管上线前不显示，也不会被请求；「检查更新」只是在浏览器中打开发布页，App 本身不向服务器查询。",
             ),
         ),
@@ -644,8 +662,8 @@ private val ZhAboutCopy: AboutCopy = AboutCopy(
         AboutSection(
             title = "你的控制",
             paragraphs = listOf(
-                "可以在系统设置 → 应用 → 页有所成 → 存储 中清除应用数据，或在应用内删除生词卡；" +
-                    "卸载应用会一并删除本机数据。",
+                "可以在系统设置 → 应用 → 页有所成 → 存储 中清除应用数据，或在应用内删除生词卡、查词历史；" +
+                    "可以在「同步与备份」里关闭或删除 WebDAV 配置；卸载应用会一并删除本机数据。",
                 "本页是应用内的说明，不是正式法律文本；正式条款将在公开仓库发布。",
             ),
         ),

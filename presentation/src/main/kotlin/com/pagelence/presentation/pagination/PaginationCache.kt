@@ -3,6 +3,7 @@ package com.pagelence.presentation.pagination
 import com.pagelence.core.prefs.FontSize
 import com.pagelence.core.prefs.LineSpacing
 import com.pagelence.core.prefs.PageMargin
+import com.pagelence.core.prefs.ParagraphSpacing
 import com.pagelence.core.prefs.ReadingFont
 import com.pagelence.uim3.UiLanguage
 import com.pagelence.uim3.model.ParagraphUi
@@ -27,6 +28,8 @@ data class PaginationKey(
     val readingFont: ReadingFont = ReadingFont.SANS,
     /** Line height multiple (T158). */
     val lineSpacing: LineSpacing = LineSpacing.NORMAL,
+    /** Gap between paragraphs (T184); paging adds it to each paragraph's first sentence. */
+    val paragraphSpacing: ParagraphSpacing = ParagraphSpacing.NORMAL,
     /** Page margin (T158); also changes [contentWidthPx], kept explicit. */
     val pageMargin: PageMargin = PageMargin.NORMAL,
     /** 全部句译 changes the measured text itself (T159). */

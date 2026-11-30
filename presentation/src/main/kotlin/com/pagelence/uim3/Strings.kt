@@ -194,6 +194,8 @@ interface Strings {
     val fontSans: String
     val fontSerif: String
     val lineSpacing: String
+    /** T184: vertical gap between paragraphs. */
+    val paragraphSpacing: String
     val lineSpacingCompact: String
     val lineSpacingNormal: String
     val lineSpacingRelaxed: String
@@ -201,6 +203,16 @@ interface Strings {
     val pageMarginNarrow: String
     val pageMarginNormal: String
     val pageMarginWide: String
+    /** T183: blank-area tap zones for turning pages. */
+    val tapTurnZone: String
+    val tapTurnZoneOff: String
+    val tapTurnZoneNarrow: String
+    val tapTurnZoneStandard: String
+    val tapTurnZoneWide: String
+    val tapTurnHint: String
+    val leftHanded: String
+    val leftHandedOff: String
+    val leftHandedOn: String
     /** 墨水屏：整页刷新强度（残影与闪屏的取舍）。 */
     val refreshStrength: String
     val refreshLight: String

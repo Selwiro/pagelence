@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pagelence.uieink.theme.LocalInkColors
 import com.pagelence.uieink.theme.LocalInkTypography
+import com.pagelence.uieink.theme.InkPagePadding
 
 /**
  * 墨水屏版的基础组件：只有文字、描边、留白与反色块。
@@ -152,13 +153,15 @@ fun InkTopBar(
     val typography = LocalInkTypography.current
     Column(modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = InkPagePadding - 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
                 InkTextButton(backLabel ?: "←", onClick = onBack)
             }
-            Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp)) {
+            Column(
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp),
+            ) {
                 InkText(title, style = typography.title, maxLines = 2)
                 if (!subtitle.isNullOrBlank()) {
                     Spacer(Modifier.height(2.dp))
@@ -180,7 +183,7 @@ fun InkNotice(text: String, modifier: Modifier = Modifier) {
     val typography = LocalInkTypography.current
     Column(modifier.fillMaxWidth()) {
         InkDivider()
-        Box(Modifier.fillMaxWidth().background(colors.fill).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Box(Modifier.fillMaxWidth().background(colors.fill).padding(horizontal = InkPagePadding, vertical = 10.dp)) {
             InkText(text, style = typography.caption, color = colors.inkSecondary)
         }
         InkDivider()
@@ -251,7 +254,7 @@ fun InkPageFooter(left: String?, center: String?, right: String?, modifier: Modi
     Column(modifier.fillMaxWidth()) {
         InkDivider()
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -273,7 +276,7 @@ fun InkPageFooter(left: String?, center: String?, right: String?, modifier: Modi
 fun InkSectionLabel(text: String, modifier: Modifier = Modifier) {
     InkText(
         text,
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = modifier.padding(horizontal = InkPagePadding, vertical = 10.dp),
         style = LocalInkTypography.current.uiStrong,
         color = LocalInkColors.current.inkSecondary,
     )
@@ -290,7 +293,7 @@ fun InkKeyValueRow(
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -321,7 +324,7 @@ fun InkSelectRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = InkPagePadding, vertical = 12.dp),
         verticalAlignment = if (alignTop) Alignment.Top else Alignment.CenterVertically,
     ) {
         InkText(
@@ -361,7 +364,7 @@ fun InkListRow(
                     Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 },
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = InkPagePadding, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -390,7 +393,7 @@ fun InkTextField(
 ) {
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp)) {
         InkText(label, style = typography.caption, color = colors.inkMuted)
         Spacer(Modifier.height(6.dp))
         BasicTextField(

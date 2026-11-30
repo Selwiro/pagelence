@@ -5,7 +5,9 @@ import com.pagelence.core.prefs.DefinitionMode
 import com.pagelence.core.prefs.FontSize
 import com.pagelence.core.prefs.LineSpacing
 import com.pagelence.core.prefs.PageMargin
+import com.pagelence.core.prefs.ParagraphSpacing
 import com.pagelence.core.prefs.ReadingFont
+import com.pagelence.core.prefs.TapTurnZone
 import com.pagelence.core.prefs.ReaderLayout
 import com.pagelence.core.prefs.GuideMode
 import com.pagelence.core.prefs.LevelRecommendation
@@ -771,7 +773,11 @@ data class SettingsUiState(
     val fontSize: FontSize,
     val readingFont: ReadingFont = ReadingFont.SANS,
     val lineSpacing: LineSpacing = LineSpacing.NORMAL,
+    val paragraphSpacing: ParagraphSpacing = ParagraphSpacing.NORMAL,
     val pageMargin: PageMargin = PageMargin.NORMAL,
+    /** T183: blank-area tap zones for turning pages. */
+    val tapTurnZone: TapTurnZone = TapTurnZone.STANDARD,
+    val leftHanded: Boolean = false,
     val readerLayout: ReaderLayout = ReaderLayout.PAGED,
     val annotateHints: Boolean,
     val definitionMode: DefinitionMode,
@@ -826,4 +832,6 @@ data class SyncUiState(
     val notice: String? = null,
     val noticeIsError: Boolean = false,
     val importPreview: ImportPreviewUi? = null,
+    /** A pre-import snapshot exists and can be restored from this screen. */
+    val hasImportBackup: Boolean = false,
 )

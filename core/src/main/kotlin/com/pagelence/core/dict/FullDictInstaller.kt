@@ -147,7 +147,7 @@ class FullDictInstaller(
         onProgress(offset, manifest.bytes)
 
         if (offset < manifest.bytes) {
-            val result = runCatching { transfer(manifest, url, offset, onProgress) }
+            val result = runCatching { transfer(manifest, url, offset, onProgress, allowRestart = true) }
                 .getOrElse { error -> DictInstallResult.Failed(reason = error.message ?: "network") }
             if (result != DictInstallResult.Installed) return result
         }
@@ -159,12 +159,23 @@ class FullDictInstaller(
         url: String,
         startOffset: Long,
         onProgress: (Long, Long) -> Unit,
+        allowRestart: Boolean,
     ): DictInstallResult {
         var offset = startOffset
         transport.open(url, offset).use { stream ->
             if (cancelled) return DictInstallResult.Cancelled
             when {
-                stream.code == 416 -> return DictInstallResult.Failed(reason = "range not satisfiable")
+                // 416 means the kept partial no longer matches the file the
+                // server has. Retrying the same offset would fail forever, so
+                // drop the partial and restart once from byte 0.
+                stream.code == 416 -> {
+                    if (offset <= 0 || !allowRestart) {
+                        return DictInstallResult.Failed(reason = "range not satisfiable")
+                    }
+                    delete(partialFile)
+                    delete(partialMetaFile)
+                    return transfer(manifest, url, 0, onProgress, allowRestart = false)
+                }
                 stream.code == 200 -> {
                     // The server ignored the Range header; start over.
                     if (offset > 0) {

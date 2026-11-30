@@ -38,6 +38,7 @@ import com.pagelence.uieink.components.InkTextButton
 import com.pagelence.uieink.components.InkTopBar
 import com.pagelence.uieink.theme.LocalInkColors
 import com.pagelence.uieink.theme.LocalInkTypography
+import com.pagelence.uieink.theme.InkPagePadding
 
 /** 复习页需要的四块数据；参数单独传，避免 UI 层依赖壳的状态类型。 */
 data class EinkReviewData(
@@ -119,7 +120,7 @@ private fun WordReviewView(
     val typography = LocalInkTypography.current
     val rows = if (oftenWrongOnly) words.rows.filter { it.lapses > 0 } else words.rows
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Column(Modifier.padding(horizontal = InkPagePadding, vertical = 10.dp)) {
             InkText(
                 strings.reviewDueToday.format(words.dueCount, words.newCount),
                 style = typography.uiStrong,
@@ -136,7 +137,7 @@ private fun WordReviewView(
                 label = strings.reviewStartDue,
                 onClick = onStart,
                 primary = true,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = InkPagePadding),
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -185,7 +186,7 @@ private fun WordCardRow(strings: Strings, card: WordCardUi, onDelete: (String) -
         card.dueAt?.let { add(strings.reviewDueOn.format(it)) }
         if (card.lapses > 0) add(strings.reviewLapses.format(card.lapses))
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 10.dp)) {
         InkText(
             listOfNotNull(card.term, card.ipa?.takeIf { it.isNotBlank() }?.let { "/$it/" }).joinToString("  "),
             style = typography.uiStrong,
@@ -285,7 +286,7 @@ private fun GrammarListView(
                 strings.grammarPointsCount.format(grammar.points.size),
                 style = typography.caption,
                 color = colors.inkMuted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 10.dp),
             )
             grammar.points.forEach { point ->
                 InkListRow(
@@ -354,7 +355,7 @@ private fun NotesView(
     val typography = LocalInkTypography.current
     var showFilter by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp)) {
             InkText(
                 strings.annotationCount.format(data.annotations.size),
                 style = typography.caption,
@@ -406,7 +407,7 @@ private fun NotesView(
                         onClick = { onOpen(annotation) },
                     )
                     annotation.note?.takeIf { it.isNotBlank() }?.let {
-                        InkText(it, style = typography.caption, color = colors.inkSecondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                        InkText(it, style = typography.caption, color = colors.inkSecondary, modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 4.dp))
                     }
                     InkDivider()
                 }
@@ -426,7 +427,7 @@ private fun LookupsView(
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp)) {
             InkText(
                 strings.lookupCount.format(lookups.size),
                 style = typography.caption,

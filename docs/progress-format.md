@@ -7,7 +7,8 @@
 偏好的 `readerLayoutChosen`（是否明确选过阅读方式）。2026-11-22（T139）再追加单本进度的
 `finishedAt`（读完时间），T144 追加顶层 `annotations`（书签/划线/笔记）。同日 T158/T159
 在偏好里追加 `readingFont`、`lineSpacing`、`pageMargin`、`showAllTranslations`，T161 追加
-顶层 `lookupHistory`（查词历史）。
+顶层 `lookupHistory`（查词历史）。2026-11-30 再追加顶层 `lookupHistoryClearedAt`（上次清空查词
+历史的时间），用于让「清空」跨设备生效。
 旧文档没有这些字段时按默认解码；`readingState` 的版本号不变。
 
 一份 `state.json` 同时承担：本地保存、导出/导入、WebDAV 同步。三处共用同一个序列化器
@@ -39,6 +40,7 @@
   "wordCards": [ /* 见第五节 */ ],
   "annotations": [ /* 见第五·一节 */ ],
   "lookupHistory": [ /* 见第五·二节 */ ],
+  "lookupHistoryClearedAt": null,
   "preferences": { /* 见第六节 */ },
   "selfLevel": "B1",
   "levelSource": "self",
@@ -62,6 +64,7 @@
 | `wordCards` | 否 | 生词卡（含墓碑） |
 | `annotations` | 否 | 句子级书签/划线/笔记（含墓碑），见第五·一节 |
 | `lookupHistory` | 否 | 最近查过的词，见第五·二节；最多 200 条 |
+| `lookupHistoryClearedAt` | 否 | 上次清空查词历史的 UTC 时间；合并时丢弃不晚于它的远端记录 |
 | `preferences` | 否 | 界面与词义偏好 |
 | `selfLevel` | 否 | A1–C2 自评/测评等级；`null` 表示未设置 |
 | `levelSource` | 是 | `self`、`quick`、`full`；未设置时仍写 `self` |
@@ -247,7 +250,8 @@ App 用它决定是否进入读完页，不使用「是否已读完」判断，�
 - 长按句子加/取消书签或划线；笔记输入框非空才保存，删除写墓碑。
 - 同一句、同一类型再次添加时沿用原 `id` 并清空 `deletedAt`（复活），`createdAt` 不变。
 - 读取时 `AnnotationRules.sanitize` 丢掉空 id / 空段落或句号 < 1 的记录，并按 `id`
-  去重；合并规则与生词卡一致：**墓碑优先**，否则 `updatedAt` 较晚者胜。
+  去重；合并规则与生词卡一致：**`updatedAt` 较晚者胜，时间相同取墓碑**。这样另一端的
+  旧副本不会撤销删除，而明确重新添加（更晚的活记录）也不会被旧墓碑吃掉。
 - `AnnotationRules.anchor` 把记录解析回当前内容；解析失败时保留 `quote`，列表显示
   「原句有更新」，不崩溃。
 
@@ -268,9 +272,11 @@ App 用它决定是否进入读完页，不使用「是否已读完」判断，�
 
 - 读取与写入都走 `LookupHistoryRules.sanitize`：丢弃空 id / 空书 / 句号 < 1 的记录，
   按 `id` 去重后取 `lookedUpAt` 较晚者，倒序保留最近 **200** 条。
-- 合并：按 `id` 取并集，`lookedUpAt` 较晚者胜，再按时间倒序截断；不做墓碑
-  （历史是「最近查过」，清空后两端都为空，不需要保留删除记录）。
-- 清空历史写空列表；生词卡不受影响。
+- 合并：按 `id` 取并集，`lookedUpAt` 较晚者胜，再按时间倒序截断。清空不写墓碑，
+  而是写顶层 `lookupHistoryClearedAt`；合并取两端的较晚清空时间，并丢弃 `lookedUpAt`
+  不晚于它的记录。没有这个时间戳时，另一端清空前导出的旧查词会在下次同步被重新并入。
+- 清空历史写空列表并同时写 `lookupHistoryClearedAt`；生词卡不受影响；清空后再查的词
+  时间更晚，正常保留。
 
 ## 六、偏好
 
@@ -338,8 +344,11 @@ App 用它决定是否进入读完页，不使用「是否已读完」判断，�
 `bookId / paragraphId / ReaderPosition / savedAt` 写进 `filesDir/reader-position.json`
 （约 250 字节，同样是临时文件 + 原子改名），内存状态同步更新，导出与同步看到的是最新位置。
 
-- 启动时先读 `state.json`，再把日志叠加到对应书上；日志里的书不存在、位置为空或 JSON
-  损坏时直接忽略（不删用户其他数据）。
+- 日志同时记 `savedAt`，并把它作为该书的 `lastReadAt`：合并用 `lastReadAt` 挑续读点，
+  只写日志而不更新时间，会让本机较新的位置输给另一台设备更早的位置。
+- 启动时先读 `state.json`，再把日志叠加到对应书上。书还不存在时**用日志补建该书记录**
+  （第一次打开的新书只写过日志，主文档里没有 `books` 条目，旧实现会把它丢掉）；日志比
+  主文档中的记录更旧时视为过期并忽略，位置为空或 JSON 损坏时直接忽略（不删用户其他数据）。
 - 下一次整份写入（交卷、读完单元、改设置、同步写回等）会把日志中的位置一并写入
   `state.json` 并删除日志。退出阅读器时写日志、切单元/交卷时写整份。
 - 崩溃/强杀后重启：日志仍在，续读位置不丢；日志最多比 `state.json` 多一页。
@@ -367,17 +376,23 @@ App 用它决定是否进入读完页，不使用「是否已读完」判断，�
   `finishedAt` 取两端**最早的非空值**（谁先读完用谁的时间）。合并本身拿不到书本单元数，
   并集若不完整，App 在下次加载时由 `ProgressSemantics.restore` 把 `finishedAt` 置空。
 - `dailyActivity`：按日 max，见第四节。
-- `wordCards`：按 `id` 合并；任一端是墓碑即取墓碑（不复活），否则内容字段取 `updatedAt`
-  较晚者，排期字段取 `lastReviewedAt` 较晚者——缺排期的一方保留已有排期，评过分的卡不会
-  因为另一端只是重新收藏而被退回未复习。
-- `annotations`：与 `wordCards` 相同的按 `id` 合并规则；同句同类冲突时 `updatedAt` 较晚者胜。
-- `lookupHistory`：按 `id` 取并集，`lookedUpAt` 较晚者胜，倒序截断到 200 条；没有墓碑。
+- `wordCards`：按 `id` 合并；内容字段取 `updatedAt` 较晚者，排期字段取 `lastReviewedAt`
+  较晚者——缺排期的一方保留已有排期，评过分的卡不会因为另一端只是重新收藏而被退回未复习。
+  墓碑与活卡之间也按 `updatedAt` 取较晚者（相同取墓碑）：另一端的旧副本不能撤销删除，
+  明确重新收藏（更晚的活卡）也不会被旧墓碑吃掉。
+- `annotations`：与 `wordCards` 相同的按 `id` 合并规则。
+- `lookupHistory`：按 `id` 取并集，`lookedUpAt` 较晚者胜，倒序截断到 200 条；清空由
+  `lookupHistoryClearedAt` 表达，合并取较晚的清空时间并丢弃不晚于它的记录。
 - 等级：`levelUpdatedAt` 较晚者胜；相同则保留本机。
 - 偏好：整组取文档 `updatedAt` 较晚的一端；本机是空文档（新装/清数据）时取文件里的偏好；
   `deviceId`、`updatedAt` 始终用本机值。
 - 缺书的一端显示「未导入的书」，不丢进度。
 - 导入先显示预览（书数、已读单元、生词卡、等级、`updatedAt`）再写库；默认合并，
-  经二次确认可整份覆盖，覆盖前写 `state.json.bak` 且保留本机 `deviceId`。
+  经二次确认可整份覆盖，覆盖前把文档与未合并的页日志一起写成 `state.json.import.bak`
+  与 `reader-position.json.import.bak`，并保留本机 `deviceId`。这份导入前快照与启动用的
+  `state.json.bak` 分开保存，下一次成功启动不会覆盖它；「同步与备份」页可在确认后恢复。
+- 覆盖导入会把 `books` 里没有的书真正删掉：写回时只保留本版认识的字段，不会把旧文档里
+  已删除的书目补回来（`books` 是按 id 索引的映射，未知 key 属于已删除记录）。
 - 实现见 `:core` 的 `StateMerge` 与 `docs/webdav-sync.md`：合并结果与本地内容一致时不刷新
   `updatedAt`；`deviceId` 永远保留本机值。同步的 ETag、基线与失败退避不写进
   `state.json`，而是同目录的 `sync-state.json` / `sync-baseline.json`；远端备份在

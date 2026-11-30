@@ -200,6 +200,14 @@ internal fun ParagraphText(
     onAnalysis: (SentenceUi) -> Unit,
     onTranslate: (String, SentenceUi) -> Unit,
     onSentenceLongPress: (String, SentenceUi) -> Unit,
+    /**
+     * T183: called with the tap's x in page coordinates when the tap landed on
+     * blank space instead of a glyph. Null keeps every tap on the text (scroll
+     * mode), where blank taps still fall through to the page-level handler.
+     */
+    onBlankTapInPage: ((pageX: Float) -> Unit)? = null,
+    /** Left edge of this text block in page coordinates; see [onBlankTapInPage]. */
+    textLeftInPagePx: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -371,6 +379,8 @@ internal fun ParagraphText(
                     // 14dp glyphs are hard to hit with a thumb; accept a tap
                     // within a fingertip of the icon without changing layout.
                     val slop = SentenceIconSlop.toPx()
+                    val slopX = BlankTapGlyphSlopX.toPx()
+                    val slopY = BlankTapGlyphSlopY.toPx()
                     data.analysisStarts.entries.firstOrNull { (at, _) ->
                         val box = result.getBoundingBox(at)
                         offset.x in (box.left - slop)..(box.right + slop) &&
@@ -397,6 +407,15 @@ internal fun ParagraphText(
                         index == it.key || index == it.key + 1
                     }?.value?.let { sentence ->
                         onTranslate(paragraphId, sentence)
+                        return@detectTapGestures
+                    }
+                    // T183: only a tap near a glyph is a word tap. Ragged line
+                    // ends, paragraph tails and empty rows inside the text block
+                    // are blank space, so they can page-turn or open the menu.
+                    if (onBlankTapInPage != null &&
+                        !isNearGlyph(result, offset, slopX, slopY)
+                    ) {
+                        onBlankTapInPage(textLeftInPagePx + offset.x)
                         return@detectTapGestures
                     }
                     val span = data.spans.firstOrNull { index >= it.start && index < it.end }
@@ -776,4 +795,26 @@ internal fun wordAt(text: String, index: Int): WordHit? {
     while (end < text.lastIndex && isWordChar(text[end + 1])) end += 1
     val word = text.substring(start, end + 1)
     return if (word.any { it.isLetter() }) WordHit(word, start, end) else null
+}
+
+/**
+ * T183: whether [offset] lands on (or right next to) a glyph of the laid-out
+ * text. The tolerance keeps inter-word spaces, line gaps and the icon slop
+ * behaving like word taps, while clearly blank areas — ragged line ends, the
+ * tail of a paragraph, empty rows — count as blank.
+ */
+private fun isNearGlyph(
+    layout: TextLayoutResult,
+    offset: Offset,
+    slopX: Float,
+    slopY: Float,
+): Boolean {
+    val length = layout.layoutInput.text.length
+    if (length == 0) return false
+    val index = layout.getOffsetForPosition(offset).coerceIn(0, length - 1)
+    val box = layout.getBoundingBox(index)
+    return offset.x >= box.left - slopX &&
+        offset.x <= box.right + slopX &&
+        offset.y >= box.top - slopY &&
+        offset.y <= box.bottom + slopY
 }

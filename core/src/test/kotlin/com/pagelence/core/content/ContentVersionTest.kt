@@ -58,6 +58,25 @@ class ContentVersionTest {
     }
 
     @Test
+    fun `a content file without a schema version is rejected by name`() {
+        val root = content("books-index.json" to """{"books":[]}""")
+        val error = assertFailsWith<IllegalArgumentException> {
+            FileContentRepository.loadManifest(FileContentSource(root))
+        }
+        assertTrue(error.message.orEmpty().contains("schemaVersion is missing"), error.message)
+    }
+
+    @Test
+    fun `a store file without a schema version is rejected`() {
+        val root = content("store.json" to """{"books":[]}""")
+        val error = assertFailsWith<IllegalArgumentException> {
+            FileBuiltInStoreCatalog(FileContentSource(root)).catalog()
+        }
+        assertTrue(error.message.orEmpty().contains("store.json"), error.message)
+        assertTrue(error.message.orEmpty().contains("schemaVersion is missing"), error.message)
+    }
+
+    @Test
     fun `outline with an unexpected version falls back to the index`() {
         val root = content(
             "books-index.json" to

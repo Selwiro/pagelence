@@ -62,6 +62,8 @@ import com.pagelence.core.prefs.DefinitionMode
 import com.pagelence.core.prefs.FontSize
 import com.pagelence.core.prefs.LineSpacing
 import com.pagelence.core.prefs.PageMargin
+import com.pagelence.core.prefs.ParagraphSpacing
+import com.pagelence.core.prefs.TapTurnZone
 import com.pagelence.core.prefs.ReadingFont
 import com.pagelence.core.prefs.GuideMode
 import com.pagelence.core.prefs.LevelDefaults
@@ -231,6 +233,11 @@ data class AppUiState(
     val tab: MainTab = MainTab.SHELF,
     val library: LibraryUiState = LibraryUiState(),
     val reader: ReaderUiState? = null,
+    /**
+     * 底栏当前这一页是从阅读页点开的（阅读菜单的「生词卡」/「语法复习」）：
+     * 返回键先回到阅读，而不是把根页出栈、连应用一起结束。
+     */
+    val openedFromReader: Boolean = false,
     /** 复习 → 单词：列表、今日到期/新卡计数与待复习队列。 */
     val review: WordReviewUi = WordReviewUi(),
     /** 正在进行的复习轮次；null 表示在列表或别的页面。 */
@@ -332,19 +339,41 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
     private var readerSaveJob: Job? = null
 
     /**
+     * Orders word-lookup results. Looking a word up runs on IO and the first
+     * dictionary load can take a moment; without this, a slow first tap could
+     * overwrite the panel of a later tap, or attach it to a unit the reader has
+     * already left. Incremented on the main thread, read on IO.
+     */
+    @Volatile
+    private var lookupRequestToken = 0L
+
+    /**
      * Reading-time accounting (T162). The clock only runs while the reader is on
-     * screen and the app is in the foreground; [readingPendingSeconds] holds the
+     * screen and the app is in the foreground; [readingPendingByDate] holds the
      * seconds not written yet and is flushed every [READING_TICK_MS] and when the
      * reader is left, so a process kill loses at most one tick.
      */
     private val readingClock = ReadingClock()
     private var readingTicker: Job? = null
-    private var readingPendingSeconds = 0
+    /**
+     * Seconds waiting to be written, keyed by the local date they were read on.
+     * The ticker (IO) and the foreground/background callbacks (main) both touch
+     * this, so the map and the clock share one lock; keying by date keeps a
+     * session that crosses midnight from crediting everything to one day.
+     */
+    private val readingLock = Any()
+    private val readingPendingByDate = mutableMapOf<String, Int>()
     private var appInForeground = true
 
     private val stacks: MutableMap<MainTab, MutableList<Screen>> = MainTab.entries.associateWith {
         mutableListOf(rootScreen(it))
     }.toMutableMap()
+
+    /**
+     * 阅读器挂在哪个底栏的页面栈上；[AppUiState.reader] 复位为 null 时一起清空。
+     * 阅读中切到别的栏后，返回用它把阅读恢复回来。
+     */
+    private var readerHostTab: MainTab? = null
 
     init {
         graph.speech.setOnReadyListener { available ->
@@ -383,16 +412,17 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
     private fun applyReadingClock() {
         val now = SystemClock.elapsedRealtime()
         val active = appInForeground && _ui.value.screen == Screen.READER
-        if (active) {
-            if (!readingClock.running) {
-                readingClock.start(now)
-                startReadingTicker()
+        val stopped = synchronized(readingLock) {
+            if (active) {
+                if (!readingClock.running) {
+                    readingClock.start(now)
+                    startReadingTicker()
+                }
+                return
             }
-            return
+            if (readingClock.running) readingClock.stop(now) else 0
         }
-        if (readingClock.running) {
-            queueReadingSeconds(readingClock.stop(now))
-        }
+        queueReadingSeconds(stopped, today())
         readingTicker?.cancel()
         readingTicker = null
         flushReadingSeconds()
@@ -403,17 +433,22 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
         readingTicker = viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(READING_TICK_MS)
-                val seconds = readingClock.tick(SystemClock.elapsedRealtime())
+                val seconds = synchronized(readingLock) {
+                    readingClock.tick(SystemClock.elapsedRealtime())
+                }
                 if (seconds > 0) {
-                    queueReadingSeconds(seconds)
+                    queueReadingSeconds(seconds, today())
                     flushReadingSeconds()
                 }
             }
         }
     }
 
-    private fun queueReadingSeconds(seconds: Int) {
-        if (seconds > 0) readingPendingSeconds += seconds
+    private fun queueReadingSeconds(seconds: Int, date: String) {
+        if (seconds <= 0) return
+        synchronized(readingLock) {
+            readingPendingByDate[date] = (readingPendingByDate[date] ?: 0) + seconds
+        }
     }
 
     /**
@@ -422,23 +457,26 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
      * be gone right after.
      */
     private fun flushReadingSeconds(blocking: Boolean = false) {
-        val seconds = readingPendingSeconds
-        if (seconds <= 0) return
-        readingPendingSeconds = 0
-        val date = today()
+        val pending = synchronized(readingLock) {
+            if (readingPendingByDate.isEmpty()) return
+            readingPendingByDate.toMap().also { readingPendingByDate.clear() }
+        }
         if (blocking) {
             runCatching {
                 runBlocking {
                     withTimeoutOrNull(FLUSH_PROGRESS_TIMEOUT_MS) {
-                        graph.profile.recordReadingSeconds(date, seconds)
+                        pending.forEach { (date, seconds) ->
+                            graph.profile.recordReadingSeconds(date, seconds)
+                        }
                     }
                 }
             }
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { graph.profile.recordReadingSeconds(date, seconds) }
-                .getOrNull() ?: return@launch
+            pending.forEach { (date, seconds) ->
+                runCatching { graph.profile.recordReadingSeconds(date, seconds) }
+            }
             val profile = runCatching { buildProfile() }.getOrNull() ?: return@launch
             withContext(Dispatchers.Main) {
                 _ui.update { it.copy(profile = profile) }
@@ -577,7 +615,9 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
      * recomputed from scratch after the write anyway.
      */
     private fun includePendingReading(profile: ProfileUiState): ProfileUiState {
-        val pending = readingPendingSeconds
+        val pending = synchronized(readingLock) {
+            readingPendingByDate.values.sum()
+        }
         if (pending <= 0) return profile
         val goalSeconds = profile.dailyGoalMinutes.coerceAtLeast(1) * 60
         val seconds = profile.todaySeconds + pending
@@ -600,8 +640,10 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
 
     // --- reading ---------------------------------------------------------
 
-    private fun currentStack(): MutableList<Screen> =
-        stacks.getOrPut(_ui.value.tab) { mutableListOf(rootScreen(_ui.value.tab)) }
+    private fun stackOf(tab: MainTab): MutableList<Screen> =
+        stacks.getOrPut(tab) { mutableListOf(rootScreen(tab)) }
+
+    private fun currentStack(): MutableList<Screen> = stackOf(_ui.value.tab)
 
     private fun push(screen: Screen) {
         currentStack().add(screen)
@@ -620,7 +662,13 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
         graph.speech.stop()
         val target = stacks[tab]?.lastOrNull() ?: rootScreen(tab)
         _ui.update {
-            it.copy(tab = tab, screen = target, readerExitConfirm = false)
+            it.copy(
+                tab = tab,
+                screen = target,
+                readerExitConfirm = false,
+                // 手动切栏就是离开「从阅读页点开」的那一页。
+                openedFromReader = false,
+            )
         }
         if (tab == MainTab.STORE) refreshStore()
         if (tab == MainTab.REVIEW) refreshCards()
@@ -633,6 +681,8 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
             leaveReader()
             return
         }
+        // 阅读中从底部菜单进了复习栏：返回先回到阅读，而不是退出应用。
+        if (_ui.value.screen == rootScreen(_ui.value.tab) && resumeOpenReader()) return
         val next = popScreen() ?: return
         _ui.update {
             it.copy(
@@ -641,6 +691,24 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
                 finishedBook = null,
             )
         }
+    }
+
+    /**
+     * 回到仍在进行中的阅读：阅读菜单把底栏切到复习栏后，返回键应当回到刚才那一页，
+     * 而不是在根页让系统结束 Activity。没有可回的阅读时返回 false，返回照常出栈。
+     */
+    private fun resumeOpenReader(): Boolean {
+        val host = readerHostTab ?: return false
+        if (_ui.value.reader == null) return false
+        _ui.update {
+            it.copy(
+                tab = host,
+                screen = Screen.READER,
+                openedFromReader = false,
+                readerExitConfirm = false,
+            )
+        }
+        return true
     }
 
     fun openBook(bookId: String) = openBookAt(bookId, unitId = null)
@@ -715,6 +783,8 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
         lookup: LookupHistoryUi? = null,
     ) {
         clearPendingReaderSave()
+        // 阅读器挂在打开它的那一栏上；加载期间切栏也不改这个归属。
+        val hostTab = _ui.value.tab
         viewModelScope.launch(Dispatchers.IO) {
             graph.speech.stop()
             val bookIndex = runCatching { graph.content.index(bookId) }.getOrNull()
@@ -755,11 +825,14 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
             )
             val profile = buildProfile()
             withContext(Dispatchers.Main) {
-                if (push) currentStack().add(Screen.READER)
+                if (push) stackOf(hostTab).add(Screen.READER)
+                readerHostTab = hostTab
                 _ui.update {
                     it.copy(
+                        tab = hostTab,
                         screen = Screen.READER,
                         reader = reader,
+                        openedFromReader = false,
                         readerExitConfirm = false,
                         profile = profile,
                     )
@@ -804,37 +877,71 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /**
-     * Leave the reader. Saving on the last unit's grammar page is the third
-     * finish path: the book becomes complete and the ending page replaces the
-     * reader instead of dropping straight back to the shelf.
+     * Leave the reader.
+     *
+     * Leaving from a grammar page is the reader's explicit "I finished this
+     * unit" (docs/app-phone.md §六·九): it marks the unit read with a timestamp,
+     * which also stamps the book's finish date when this was the last unit. The
+     * save outcome decides whether the ending page replaces the reader, so a
+     * book completed on an earlier visit does not show the ending again.
+     * Leaving from the guide, text or quiz saves only the position.
      */
     private fun leaveReader() {
         val reader = _ui.value.reader
         val bookIndex = index
-        val saved = reader?.let { graph.progress.progress(it.bookId) }
-        // The passive save on entering the grammar page already marks the unit
-        // read, so completeness alone cannot tell whether the ending was shown.
-        // The finish date is the transition marker: null before the first
-        // completion, kept on every later re-read.
-        val completes = reader != null && bookIndex != null && saved != null &&
-            reader.resumePhase == ReaderPhase.GRAMMAR &&
-            bookIndex.nextUnit(reader.unitId) == null &&
-            saved.finishedAt == null
-        if (reader == null || bookIndex == null || !completes) {
-            _ui.value.reader?.let { saveReaderPosition(it, immediate = true) }
+        if (reader == null || bookIndex == null) {
             val next = popScreen() ?: rootScreen(_ui.value.tab)
-            _ui.update { it.copy(screen = next, reader = null, readerExitConfirm = false) }
+            readerHostTab = null
+            _ui.update {
+                it.copy(
+                    screen = next,
+                    reader = null,
+                    openedFromReader = false,
+                    readerExitConfirm = false,
+                )
+            }
+            refreshLibrary()
+            return
+        }
+        if (reader.resumePhase != ReaderPhase.GRAMMAR) {
+            saveReaderPosition(reader, immediate = true)
+            val next = popScreen() ?: rootScreen(_ui.value.tab)
+            readerHostTab = null
+            _ui.update {
+                it.copy(
+                    screen = next,
+                    reader = null,
+                    openedFromReader = false,
+                    readerExitConfirm = false,
+                )
+            }
             refreshLibrary()
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            progressWriteLock.withLock {
+            val outcome = progressWriteLock.withLock {
                 persistReaderSavePoint(
                     savePointOf(reader, answers = quizAnswers, submitted = quizSubmitted),
                     now = Instant.now().toString(),
                 )
             }
-            showFinished(reader.bookId, fromReader = true)
+            if (outcome?.bookFinished == true) {
+                showFinished(reader.bookId, fromReader = true)
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                val next = popScreen() ?: rootScreen(_ui.value.tab)
+                readerHostTab = null
+                _ui.update {
+                    it.copy(
+                        screen = next,
+                        reader = null,
+                        openedFromReader = false,
+                        readerExitConfirm = false,
+                    )
+                }
+            }
+            refreshLibrary()
         }
     }
 
@@ -850,10 +957,30 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun openGrammar() = openReview(ReviewTab.GRAMMAR)
 
-    /** Switch to the review tab and pick its words or grammar sub-page. */
+    /**
+     * Switch to the review tab and pick its words or grammar sub-page.
+     *
+     * From the reader's bottom menu this is a detour: the bottom bar switches to
+     * 复习, but Back must return to the reading page instead of ending the app
+     * (the reader keeps living on its own tab's stack). When the reader itself
+     * sits on the review stack — a unit opened from 语法详情 or 笔记 — the stack
+     * stays as it is and only the sub-page is shown on top.
+     */
     fun openReview(tab: ReviewTab) {
         _ui.update { it.copy(reviewTab = tab) }
-        selectTab(MainTab.REVIEW)
+        if (_ui.value.screen == Screen.READER && readerHostTab != null) {
+            graph.speech.stop()
+            _ui.update {
+                it.copy(
+                    tab = MainTab.REVIEW,
+                    screen = Screen.REVIEW,
+                    openedFromReader = true,
+                    readerExitConfirm = false,
+                )
+            }
+        } else {
+            selectTab(MainTab.REVIEW)
+        }
         refreshCards()
     }
 
@@ -1143,6 +1270,9 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun toggleCustomSource(id: String, enabled: Boolean) {
         graph.sourceManager.setCustomSourceEnabled(id, enabled)
+        // Turning a source off must remove its books from the list right away;
+        // the kept snapshot would otherwise keep showing them until a refresh.
+        if (!enabled) storeSnapshots = storeSnapshots.filterNot { it.sourceId == id }
         _ui.update {
             it.copy(store = buildStoreState(stringsFor(uiLanguage(graph.preferences.preferences())), uiLanguage(graph.preferences.preferences())))
         }
@@ -1211,9 +1341,12 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
             val entry = CatalogRules.merge(storeSnapshots).firstOrNull { it.book.id == bookId }
                 ?: return@launch
             val source = sourceId ?: entry.sources.firstOrNull() ?: return@launch
+            // Each source has its own URL, checksum and version; sending the
+            // card copy downloaded the first source's file for every choice.
+            val offer = entry.offer(source)
             _ui.update { it.copy(store = it.store.copy(downloadingId = bookId, error = null, notice = null)) }
             refreshBookDetail(bookId)
-            when (val result = graph.sourceManager.download(entry.book, source)) {
+            when (val result = graph.sourceManager.download(offer, source)) {
                 is SourceResult.Ok -> {
                     graph.refreshContent()
                     val installed = buildStoreState(
@@ -1510,6 +1643,9 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
     ) {
         val reader = _ui.value.reader ?: return
         val bookIndex = index ?: return
+        val token = ++lookupRequestToken
+        val bookId = reader.bookId
+        val unitId = reader.unitId
         viewModelScope.launch(Dispatchers.IO) {
             val language = uiLanguage(graph.preferences.preferences())
             val result = WordPanelPresenter(
@@ -1517,19 +1653,25 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
                 strings = stringsFor(language),
             ).open(
                 index = bookIndex,
-                bookId = reader.bookId,
-                unitId = reader.unitId,
+                bookId = bookId,
+                unitId = unitId,
                 paragraphId = paragraphId,
                 sentenceNumber = sentenceNumber,
                 spelling = spelling,
                 start = start,
                 end = end,
             ) ?: return@launch
+            // The lookup happened, so the history keeps it even if the reader has
+            // moved on; the panel itself only opens for the latest request.
+            recordLookup(bookId, unitId, paragraphId, sentenceNumber, result.panel, start, end)
+            if (token != lookupRequestToken) return@launch
             pendingPanel = result.panel
             wordSelection = WordSelectionState.select(result.selected)
-            recordLookup(reader.bookId, reader.unitId, paragraphId, sentenceNumber, result.panel, start, end)
             _ui.update { state ->
-                state.reader?.let { current ->
+                val current = state.reader
+                if (current == null || current.bookId != bookId || current.unitId != unitId) {
+                    state
+                } else {
                     state.copy(
                         reader = current.copy(
                             // Tapping a word opens its entry right away; the old
@@ -1540,7 +1682,7 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
                             selectedWord = result.selected.toSelectedUi(),
                         ),
                     )
-                } ?: state
+                }
             }
         }
     }
@@ -1830,12 +1972,16 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
      *
      * [now] is passed only when the caller is finishing the unit (leaving the
      * reader or moving on); a page turn or quiz answer passes null so browsing
-     * the last grammar page never stamps a finish date.
+     * the last grammar page never stamps a finish date. Returns the save outcome
+     * so the caller can show the ending page when the book just completed.
      */
-    private fun persistReaderSavePoint(point: ReaderSavePoint, now: String? = null) {
+    private fun persistReaderSavePoint(
+        point: ReaderSavePoint,
+        now: String? = null,
+    ): com.pagelence.presentation.reader.SaveOutcome? {
         // A save from the previous book may still be queued after a switch.
-        val bookIndex = index?.takeIf { it.book.id == point.bookId } ?: return
-        graph.readerSession.save(
+        val bookIndex = index?.takeIf { it.book.id == point.bookId } ?: return null
+        return graph.readerSession.save(
             com.pagelence.presentation.reader.ResumePoint(
                 bookId = point.bookId,
                 unitId = point.unitId,
@@ -2068,10 +2214,12 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
             val stack = currentStack()
             if (fromReader && stack.lastOrNull() == Screen.READER) stack.removeAt(stack.lastIndex)
             if (stack.lastOrNull() != Screen.BOOK_FINISHED) stack.add(Screen.BOOK_FINISHED)
+            readerHostTab = null
             _ui.update {
                 it.copy(
                     screen = Screen.BOOK_FINISHED,
                     reader = null,
+                    openedFromReader = false,
                     readerExitConfirm = false,
                     finishedBook = finished,
                     profile = profile,
@@ -2084,7 +2232,15 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
     private fun leaveReaderWithoutFinishing() {
         _ui.value.reader?.let { saveReaderPosition(it, immediate = true) }
         val next = popScreen() ?: rootScreen(_ui.value.tab)
-        _ui.update { it.copy(screen = next, reader = null, readerExitConfirm = false) }
+        readerHostTab = null
+        _ui.update {
+            it.copy(
+                screen = next,
+                reader = null,
+                openedFromReader = false,
+                readerExitConfirm = false,
+            )
+        }
         refreshLibrary()
     }
 
@@ -2471,20 +2627,21 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
      * cards, notes, the full dictionary, sync and the interface language stay.
      */
     fun restoreDefaultSettings() {
-        val prefs = graph.preferences.preferences().copy(
-            fontSize = FontSize.MEDIUM,
-            readingFont = ReadingFont.SANS,
-            lineSpacing = LineSpacing.NORMAL,
-            pageMargin = PageMargin.NORMAL,
-            readerLayout = ReaderLayout.PAGED,
-            readerLayoutChosen = true,
-            definitionMode = DefinitionMode.ZH,
-            guideMode = GuideMode.BILINGUAL,
-            annotateHints = true,
-            theme = ThemeMode.SYSTEM,
-            dailyGoalMinutes = com.pagelence.core.prefs.DailyGoal.DEFAULT_MINUTES,
-        )
-        savePreferences(prefs)
+        savePreferences {
+            it.copy(
+                fontSize = FontSize.MEDIUM,
+                readingFont = ReadingFont.SANS,
+                lineSpacing = LineSpacing.NORMAL,
+                pageMargin = PageMargin.NORMAL,
+                readerLayout = ReaderLayout.PAGED,
+                readerLayoutChosen = true,
+                definitionMode = DefinitionMode.ZH,
+                guideMode = GuideMode.BILINGUAL,
+                annotateHints = true,
+                theme = ThemeMode.SYSTEM,
+                dailyGoalMinutes = com.pagelence.core.prefs.DailyGoal.DEFAULT_MINUTES,
+            )
+        }
     }
 
     // --- optional full dictionary ---------------------------------------
@@ -2629,74 +2786,86 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
     fun openAboutLicenses() = push(Screen.ABOUT_LICENSES)
 
     fun setLanguage(language: UiLanguage) {
-        val prefs = graph.preferences.preferences()
-            .copy(language = if (language == UiLanguage.EN) Language.EN else Language.ZH)
-        savePreferences(prefs)
+        savePreferences {
+            it.copy(language = if (language == UiLanguage.EN) Language.EN else Language.ZH)
+        }
     }
 
     fun setDefinitionMode(mode: DefinitionMode) {
-        savePreferences(graph.preferences.preferences().copy(definitionMode = mode))
+        savePreferences { it.copy(definitionMode = mode) }
     }
 
     fun setGuideMode(mode: GuideMode) {
-        savePreferences(graph.preferences.preferences().copy(guideMode = mode))
+        savePreferences { it.copy(guideMode = mode) }
     }
 
     fun setTheme(theme: ThemeMode) {
-        savePreferences(graph.preferences.preferences().copy(theme = theme))
+        savePreferences { it.copy(theme = theme) }
     }
 
     fun setFontSize(size: FontSize) {
-        savePreferences(graph.preferences.preferences().copy(fontSize = size))
+        savePreferences { it.copy(fontSize = size) }
     }
 
     fun setReadingFont(font: ReadingFont) {
-        savePreferences(graph.preferences.preferences().copy(readingFont = font))
+        savePreferences { it.copy(readingFont = font) }
     }
 
     fun setLineSpacing(spacing: LineSpacing) {
-        savePreferences(graph.preferences.preferences().copy(lineSpacing = spacing))
+        savePreferences { it.copy(lineSpacing = spacing) }
+    }
+
+    /** T184: vertical gap between paragraphs; paging re-measures with it. */
+    fun setParagraphSpacing(spacing: ParagraphSpacing) {
+        savePreferences { it.copy(paragraphSpacing = spacing) }
     }
 
     fun setPageMargin(margin: PageMargin) {
-        savePreferences(graph.preferences.preferences().copy(pageMargin = margin))
+        savePreferences { it.copy(pageMargin = margin) }
+    }
+
+    /** T183: blank-area tap zones for turning pages. */
+    fun setTapTurnZone(zone: TapTurnZone) {
+        savePreferences { it.copy(tapTurnZone = zone) }
+    }
+
+    /** T183: swap the tap zones for one-handed reading with the left hand. */
+    fun setLeftHanded(enabled: Boolean) {
+        savePreferences { it.copy(leftHanded = enabled) }
     }
 
     /** 全部句译: one switch for every sentence translation in the current unit (T159). */
     fun toggleAllTranslations() {
-        val prefs = graph.preferences.preferences()
-        savePreferences(prefs.copy(showAllTranslations = !prefs.showAllTranslations))
+        savePreferences { it.copy(showAllTranslations = !it.showAllTranslations) }
     }
 
     fun setReaderLayout(layout: ReaderLayout) {
-        savePreferences(
-            graph.preferences.preferences().copy(
-                readerLayout = layout,
-                readerLayoutChosen = true,
-            ),
-        )
+        savePreferences { it.copy(readerLayout = layout, readerLayoutChosen = true) }
     }
 
     fun setAnnotateHints(enabled: Boolean) {
-        savePreferences(graph.preferences.preferences().copy(annotateHints = enabled))
+        savePreferences { it.copy(annotateHints = enabled) }
     }
 
     fun setSpeechRate(rate: Float) {
-        savePreferences(
-            graph.preferences.preferences().copy(speechRate = rate.coerceIn(0.7f, 1.3f)),
-        )
+        savePreferences { it.copy(speechRate = rate.coerceIn(0.7f, 1.3f)) }
     }
 
     fun setDailyGoal(minutes: Int) {
-        val prefs = graph.preferences.preferences().copy(dailyGoalMinutes = DailyGoal.sanitize(minutes))
-        savePreferences(prefs)
+        savePreferences { it.copy(dailyGoalMinutes = DailyGoal.sanitize(minutes)) }
     }
 
-    private fun savePreferences(prefs: Preferences) {
+    /**
+     * Apply a change to the *latest* stored preferences inside one transaction.
+     * Passing a whole `Preferences` built from a stale copy meant two quick
+     * taps (font size, then line spacing) could have the second write drop the
+     * first change.
+     */
+    private fun savePreferences(change: (Preferences) -> Preferences) {
         viewModelScope.launch(Dispatchers.IO) {
             val previousLanguage = _ui.value.settings.language
-            val previousTheme = _ui.value.settings.theme
-            graph.preferences.save(prefs)
+            val previousTheme = graph.preferences.preferences().theme
+            val prefs = graph.preferences.update(change)
             // A cold start paints the Android starting window from the manifest
             // theme before Compose reads the preference; mirror a changed
             // theme at the platform level so later launches open with a
@@ -3131,7 +3300,31 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
             notice = notice,
             noticeIsError = noticeIsError,
             importPreview = importPreview,
+            hasImportBackup = graph.store.hasImportBackup(),
         )
+    }
+
+    /**
+     * Put the snapshot taken before an overwrite import back. The sync screen
+     * asks for confirmation first; a successful restore refreshes the shelf,
+     * profile and annotations so every screen sees the restored document.
+     */
+    fun restoreImportBackup() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val language = uiLanguage(graph.preferences.preferences())
+            val copy = stringsFor(language).syncCopy
+            val restored = graph.store.restoreImportBackup()
+            _ui.update {
+                it.copy(
+                    sync = syncUiState(
+                        language = language,
+                        notice = if (restored) copy.restoreImportDone else copy.restoreImportFailed,
+                        noticeIsError = !restored,
+                    ),
+                )
+            }
+            if (restored) refreshLibrary()
+        }
     }
 
 
@@ -3190,12 +3383,24 @@ class PagelenceViewModel(private val graph: AppGraph) : ViewModel() {
     ).copy(jumpTarget = jump)
 
 
+    /**
+     * The book's own CEFR band, used by the pre-reading vocabulary threshold.
+     *
+     * It must never fall back to the reader's self-assessed level: a brand-new
+     * install that skipped self-assessment, or an imported offline book whose
+     * catalogue entry has no level, would then filter the preview against the
+     * wrong difficulty (and usually produce an empty list). The order is: the
+     * installed/package metadata, then the built-in store card, then any fetched
+     * source. No level means no preview rather than a misleading one.
+     */
     private fun bookLevel(bookId: String): String? {
+        graph.content.library().firstOrNull { it.id == bookId }?.level?.let { return it }
         graph.builtInCatalog.books().firstOrNull { it.id == bookId }?.level?.let { return it }
+        graph.sourceManager.installed().firstOrNull { it.bookId == bookId }?.level?.let { return it }
         storeSnapshots.forEach { snapshot ->
             snapshot.catalog.books.firstOrNull { it.id == bookId }?.level?.let { return it }
         }
-        return graph.profile.profile().selfLevel?.name
+        return null
     }
 
 

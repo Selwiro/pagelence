@@ -103,7 +103,8 @@ fun EinkApp(
         state.screen == Screen.PROFILE && state.tab == MainTab.PROFILE
 
     BackHandler(enabled = state.reader?.wordPanel != null) { viewModel.closeWordPanel() }
-    BackHandler(enabled = state.reader?.wordPanel == null && !root) {
+    // 阅读页菜单进了复习栏（[AppUiState.openedFromReader]）时接管根页的返回：回阅读。
+    BackHandler(enabled = state.reader?.wordPanel == null && (!root || state.openedFromReader)) {
         when (state.screen) {
             Screen.READER -> viewModel.requestCloseReader()
             Screen.SETTINGS -> viewModel.backFromSettings()
@@ -212,14 +213,20 @@ fun EinkApp(
                         onBack = viewModel::back,
                         onFontSize = viewModel::setFontSize,
                         onLineSpacing = viewModel::setLineSpacing,
+                        onParagraphSpacing = viewModel::setParagraphSpacing,
                         onPageMargin = viewModel::setPageMargin,
+                        onTapTurnZone = viewModel::setTapTurnZone,
+                        onLeftHanded = viewModel::setLeftHanded,
                     )
                     Screen.SETTINGS_DICTIONARY -> EinkDictionaryScreen(
                         strings = strings,
                         dictionary = state.dictionary,
                         onBack = viewModel::back,
                         onDownload = viewModel::downloadDictionary,
+                        onPause = viewModel::pauseDictionaryDownload,
                         onDelete = viewModel::deleteFullDictionary,
+                        onMeteredConfirm = viewModel::confirmMeteredDictionaryDownload,
+                        onMeteredDismiss = viewModel::dismissMeteredDictionaryDownload,
                     )
                     Screen.ACHIEVEMENTS -> EinkAchievementsScreen(
                         strings = strings,
@@ -285,6 +292,7 @@ fun EinkApp(
                         onImport = { importLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*")) },
                         onConfirmImport = viewModel::confirmImport,
                         onCancelImport = viewModel::cancelImport,
+                        onRestoreImportBackup = viewModel::restoreImportBackup,
                     )
                     Screen.READER -> {
                         val reader = state.reader
@@ -310,12 +318,19 @@ fun EinkApp(
                                 onDeleteNote = viewModel::deleteNote,
                                 onJumpHandled = viewModel::annotationJumpHandled,
                                 onOpenSettings = viewModel::openSettings,
-                                onOpenUnit = { unitId -> viewModel.openUnit(reader.bookId, unitId) },
+                                // The contents sheet lives inside the reader: swap the
+                                // unit in place. `openUnit` would push a second reader
+                                // page, so Back would land on a reader whose shared
+                                // state is already null (an endless loading page).
+                                onOpenUnit = { unitId -> viewModel.openUnitFromReader(unitId) },
                                 onOpenCards = viewModel::openCards,
                                 onOpenAnnotation = viewModel::openAnnotation,
                                 onFontSize = viewModel::setFontSize,
                                 onLineSpacing = viewModel::setLineSpacing,
+                                onParagraphSpacing = viewModel::setParagraphSpacing,
                                 onPageMargin = viewModel::setPageMargin,
+                                onTapTurnZone = viewModel::setTapTurnZone,
+                                onLeftHanded = viewModel::setLeftHanded,
                                 refreshSettings = refreshSettings,
                             )
                         }

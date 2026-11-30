@@ -48,20 +48,23 @@ object StateTransfer {
 
     fun export(local: LocalState): String = local.snapshot().json
 
-    fun inspect(json: String): Inspection {
-        val decoded = ReadingStateCodec.decode(json) ?: return Inspection.Invalid
-        if (decoded.fromFuture) return Inspection.FutureVersion
-        val document = decoded.state
-        return Inspection.Ready(
-            document = document,
-            preview = ImportPreview(
-                books = document.books.size,
-                readUnits = document.books.values.sumOf { it.readUnitIds.size },
-                cards = document.wordCards.count { !it.isDeleted },
-                level = document.selfLevel,
-                updatedAt = document.updatedAt,
-            ),
-        )
+    fun inspect(json: String): Inspection = when (val read = ReadingStateCodec.read(json)) {
+        is ReadingStateCodec.Read.Ok -> {
+            val document = read.decoded.state
+            Inspection.Ready(
+                document = document,
+                preview = ImportPreview(
+                    books = document.books.size,
+                    readUnits = document.books.values.sumOf { it.readUnitIds.size },
+                    cards = document.wordCards.count { !it.isDeleted },
+                    level = document.selfLevel,
+                    updatedAt = document.updatedAt,
+                ),
+            )
+        }
+
+        is ReadingStateCodec.Read.Future -> Inspection.FutureVersion
+        ReadingStateCodec.Read.NotProgress -> Inspection.Invalid
     }
 
     /**

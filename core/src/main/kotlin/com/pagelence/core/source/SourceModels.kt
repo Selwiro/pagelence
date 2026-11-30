@@ -132,11 +132,23 @@ data class CatalogSnapshot(
     val fromCache: Boolean,
 )
 
-/** A book as offered by one or more sources. */
+/**
+ * A book as offered by one or more sources.
+ *
+ * [book] is the copy used for the store card (the first source that listed it).
+ * [offers] keeps every source's own download information — URL, sha256, size and
+ * version — so choosing the second source downloads the second source's file
+ * instead of the first one's.
+ */
 data class CatalogEntry(
     val book: CatalogBook,
     val sources: List<String>,
-)
+    val offers: Map<String, CatalogBook> = emptyMap(),
+) {
+    /** Download info for [sourceId]; an unknown id falls back to the card copy. */
+    fun offer(sourceId: String?): CatalogBook =
+        sourceId?.let { offers[it] } ?: book
+}
 
 /** Failure taxonomy; the UI turns each into one readable sentence. */
 sealed class SourceError(val detail: String) {
@@ -222,6 +234,8 @@ object CatalogRules {
         val sourceType = book.sourceType.orEmpty()
         if (sourceType.isBlank()) {
             errors += "$where: sourceType is required"
+        } else if (sourceType == "personal-use") {
+            errors += "$where: personal-use books are local-only and cannot be published"
         } else if (sourceType == "public-domain") {
             if (book.publicDomain.isEmpty()) {
                 errors += "$where: public-domain needs a non-empty publicDomain list"
@@ -285,9 +299,16 @@ object CatalogRules {
             for (book in snapshot.catalog.books) {
                 val existing = merged[book.id]
                 merged[book.id] = if (existing == null) {
-                    CatalogEntry(book, listOf(snapshot.sourceId))
+                    CatalogEntry(
+                        book = book,
+                        sources = listOf(snapshot.sourceId),
+                        offers = mapOf(snapshot.sourceId to book),
+                    )
                 } else {
-                    existing.copy(sources = (existing.sources + snapshot.sourceId).distinct())
+                    existing.copy(
+                        sources = (existing.sources + snapshot.sourceId).distinct(),
+                        offers = existing.offers + (snapshot.sourceId to book),
+                    )
                 }
             }
         }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pagelence.core.prefs.PageMargin
+import com.pagelence.core.prefs.ParagraphSpacing
 import com.pagelence.core.progress.ReaderPhase
 import com.pagelence.core.reading.SentencePage
 
@@ -23,11 +24,22 @@ internal fun PageMargin.horizontalPadding(): Dp = when (this) {
 }
 
 /**
- * Page-turn tap zones live in the 22dp text margin only. A 48dp zone would
- * cover the last words of every line and steal their taps, so the zone matches
- * the margin; full height keeps it easy to hit.
+ * Vertical gap between paragraphs (T184). Paging measures with the same value
+ * so a page break never lands on a different gap than the one rendered.
  */
-internal val PageTurnZoneWidth = 22.dp
+internal fun ParagraphSpacing.verticalGap(): Dp = when (this) {
+    ParagraphSpacing.COMPACT -> 16.dp
+    ParagraphSpacing.NORMAL -> 22.dp
+    ParagraphSpacing.RELAXED -> 32.dp
+}
+
+/**
+ * How far a tap may sit from the nearest glyph and still count as a word tap
+ * (T183). Taps beyond this are "blank": they route into the page-turn bands or
+ * open the bottom menu instead of looking up the closest word.
+ */
+internal val BlankTapGlyphSlopX = 8.dp
+internal val BlankTapGlyphSlopY = 6.dp
 
 /**
  * Extra hit area around the 14dp inline icons. The placeholder stays 14dp so

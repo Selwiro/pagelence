@@ -64,12 +64,22 @@ object LookupHistoryRules {
     /**
      * Drop unusable rows, collapse duplicates by id (newest wins), sort newest
      * first and keep at most [max]. Used on load and after a sync merge.
+     *
+     * [clearedAt] is when the reader last emptied the list: rows at or before
+     * that instant belong to a document the reader already deleted, so they are
+     * dropped instead of being re-imported by the next merge.
      */
-    fun sanitize(current: List<LookupEntry>, max: Int = MAX_ENTRIES): List<LookupEntry> {
+    fun sanitize(
+        current: List<LookupEntry>,
+        max: Int = MAX_ENTRIES,
+        clearedAt: String? = null,
+    ): List<LookupEntry> {
         if (max <= 0) return emptyList()
+        val cutoff = instant(clearedAt)
         val best = LinkedHashMap<String, LookupEntry>()
         current.forEach { entry ->
             if (!entry.isUsable) return@forEach
+            if (cutoff != null && !isAfter(entry.lookedUpAt, clearedAt!!)) return@forEach
             val existing = best[entry.id]
             if (existing == null || isLater(entry.lookedUpAt, existing.lookedUpAt)) {
                 best[entry.id] = entry
@@ -86,8 +96,17 @@ object LookupHistoryRules {
     fun merge(
         local: List<LookupEntry>,
         remote: List<LookupEntry>,
+        clearedAt: String? = null,
         max: Int = MAX_ENTRIES,
-    ): List<LookupEntry> = sanitize(local + remote, max)
+    ): List<LookupEntry> = sanitize(local + remote, max, clearedAt)
+
+    /** The later of two "history cleared" instants; unparseable sides are ignored. */
+    fun laterClear(first: String?, second: String?): String? = when {
+        first.isNullOrBlank() -> second?.takeIf { it.isNotBlank() }
+        second.isNullOrBlank() -> first
+        isAfter(second, first) -> second
+        else -> first
+    }
 
     fun clear(): List<LookupEntry> = emptyList()
 
@@ -97,10 +116,15 @@ object LookupHistoryRules {
         return a.isAfter(b)
     }
 
-    private fun instant(value: String): java.time.Instant? =
-        runCatching { java.time.Instant.parse(value) }.getOrNull()
-        // Instant.parse handles offsets; fall back to 1970 for missing timestamps.
-        ?: java.time.Instant.EPOCH
+    private fun isAfter(candidate: String, current: String): Boolean =
+        instant(candidate)?.isAfter(instant(current)) ?: false
+
+    private fun instant(value: String?): java.time.Instant? {
+        if (value.isNullOrBlank()) return null
+        return runCatching { java.time.Instant.parse(value) }.getOrNull()
+            // Instant.parse handles offsets; a missing timestamp sorts oldest.
+            ?: java.time.Instant.EPOCH
+    }
 }
 
 /** Local storage contract; implemented by `:data` over `state.json`. */

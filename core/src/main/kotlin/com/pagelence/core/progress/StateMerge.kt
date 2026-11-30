@@ -40,19 +40,20 @@ data class MergeResult(
  * | `readUnitIds` | set union, local order first |
  * | `finishedAt` | earliest non-null finish date; cleared on load when the union is incomplete |
  * | `paragraphId` / `reader` / `lastReadAt` | side with the later `lastReadAt` |
- * | `wordCards` | tombstone wins over any live copy; else later `updatedAt` for content, schedule from the later `lastReviewedAt` (T143) |
- * | `annotations` | same rule as `wordCards`: tombstone wins, else later `updatedAt` |
- * | `lookupHistory` | union by word id; the later `lookedUpAt` wins, newest first, capped |
+ * | `wordCards` | later `updatedAt` wins, live or tombstone; ties keep the tombstone; else schedule from the later `lastReviewedAt` (T143) |
+ * | `annotations` | same rule as `wordCards`: later `updatedAt` wins, ties keep the tombstone |
+ * | `lookupHistory` | union by word id, minus rows at or before `lookupHistoryClearedAt`; later `lookedUpAt` wins, newest first, capped |
  * | `dailyActivity` | per-day max, union of dates (`DailyActivityRules`) |
  * | level fields | later `levelUpdatedAt`; missing timestamps fall back to the document `updatedAt` |
  * | `preferences` | base-aware last write wins; a blank local document takes the file's copy, see [mergePreferences] |
  * | `recentAssessmentPapers` | union, keep the last two papers |
  * | `deviceId` / `updatedAt` | always local (the merged doc is a local write) |
  *
- * A tombstone is a deletion the reader already saw; a later edit on another
- * device must not silently resurrect the card. `updatedAt` is only refreshed
- * when the merge actually changes content, so an up-to-date sync does not make
- * both devices look "changed" forever.
+ * A tombstone is a deletion the reader already saw; an *older* edit on another
+ * device must not silently resurrect the card, while a *newer* live copy means
+ * the reader explicitly collected it again and must win. `updatedAt` is only
+ * refreshed when the merge actually changes content, so an up-to-date sync does
+ * not make both devices look "changed" forever.
  */
 object StateMerge {
     private const val MAX_RECENT_PAPERS = 2
@@ -68,7 +69,11 @@ object StateMerge {
         val cards = mergeCards(local.wordCards, remote.wordCards)
         val annotationMerge = mergeAnnotations(local.annotations, remote.annotations)
         val activity = DailyActivityRules.mergeDayMax(local.dailyActivity, remote.dailyActivity, today)
-        val lookups = LookupHistoryRules.merge(local.lookupHistory, remote.lookupHistory)
+        val clearedAt = LookupHistoryRules.laterClear(
+            local.lookupHistoryClearedAt,
+            remote.lookupHistoryClearedAt,
+        )
+        val lookups = LookupHistoryRules.merge(local.lookupHistory, remote.lookupHistory, clearedAt)
         val levelDoc = laterLevel(local, remote)
         val (preferences, preferencesFromRemote) = mergePreferences(local, remote, base)
 
@@ -87,6 +92,7 @@ object StateMerge {
             recentAssessmentPapers = mergePapers(local.recentAssessmentPapers, remote.recentAssessmentPapers),
             annotations = annotationMerge.list,
             lookupHistory = lookups,
+            lookupHistoryClearedAt = clearedAt,
         )
         val summary = MergeSummary(
             booksAdded = bookSummary.first,
@@ -211,10 +217,13 @@ object StateMerge {
                 }
 
                 r == null -> l
-                // Tombstones are deletions the reader already acted on; a later
-                // edit on the other device must not resurrect the card.
-                l.isDeleted -> if (r.isDeleted) laterCard(l, r) else l
-                r.isDeleted -> r
+                // A deletion the reader acted on must not be undone by an older
+                // copy from another device; but re-collecting the same card is a
+                // newer explicit decision, so the later `updatedAt` wins and a
+                // tie keeps the tombstone (safe default).
+                l.isDeleted && r.isDeleted -> laterCard(l, r)
+                l.isDeleted -> if (isNewer(r.updatedAt, l.updatedAt)) r else l
+                r.isDeleted -> if (isNewer(l.updatedAt, r.updatedAt)) l else r
                 else -> laterCard(l, r)
             } ?: continue
             if (l != null && keep != l) {
@@ -223,6 +232,13 @@ object StateMerge {
             cards.add(keep)
         }
         return CardMerge(cards, added, updated, deleted)
+    }
+
+    /** True when [candidate] is strictly later than [current]; unparseable is oldest. */
+    private fun isNewer(candidate: String?, current: String?): Boolean {
+        val a = instant(candidate) ?: return false
+        val b = instant(current) ?: return true
+        return a.isAfter(b)
     }
 
     /**

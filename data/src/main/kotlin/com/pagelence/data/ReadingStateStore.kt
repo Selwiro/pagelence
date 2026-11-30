@@ -44,8 +44,17 @@ class ReadingStateStore(
     private val newDeviceId: () -> String = { UUID.randomUUID().toString() },
 ) : LocalState {
     private val lock = Any()
+    /** One known-good copy per process start; only the loader reads it. */
     private val backupFile: File? = file.parentFile?.let { File(it, "${file.name}.bak") }
     private val corruptFile: File? = file.parentFile?.let { File(it, "${file.name}.corrupt") }
+
+    /**
+     * Snapshot taken right before an overwrite import. Deliberately a different
+     * file from [backupFile]: the startup copy would otherwise replace the
+     * pre-import snapshot on the next successful launch, losing the one copy
+     * the reader may want back.
+     */
+    private val importBackupFile: File? = file.parentFile?.let { File(it, "${file.name}.import.bak") }
 
     /**
      * Page turns only need a few hundred bytes; writing the whole document on
@@ -53,6 +62,10 @@ class ReadingStateStore(
      * replayed on load and folded into `state.json` on the next full write.
      */
     private val journalFile: File? = file.parentFile?.let { File(it, "reader-position.json") }
+
+    /** The journal belonging to [importBackupFile], copied with it and restored together. */
+    private val importBackupJournalFile: File? =
+        file.parentFile?.let { File(it, "reader-position.json.import.bak") }
 
     /** The document as loaded, so a write can carry fields this build cannot see. */
     private var rawDocument: kotlinx.serialization.json.JsonObject? = null
@@ -133,19 +146,58 @@ class ReadingStateStore(
     }
 
     /**
-     * Copy the current on-disk document to `state.json.bak` before a destructive
-     * import overwrite. False means the copy failed, so the caller must abort
-     * instead of replacing a state it could not back up.
+     * Copy the current on-disk document (and any unmerged page journal) to the
+     * import snapshot before a destructive import overwrite. False means the
+     * document copy failed, so the caller must abort instead of replacing a
+     * state it could not back up.
      */
     fun backupNow(): Boolean = synchronized(lock) {
-        val backup = backupFile ?: return@synchronized false
+        val backup = importBackupFile ?: return@synchronized false
         if (!file.isFile) return@synchronized false
         try {
             file.copyTo(backup, overwrite = true)
-            true
         } catch (_: Exception) {
-            false
+            return@synchronized false
         }
+        // The journal may hold the last page turn; a snapshot without it would
+        // restore the reader one page behind where the import found them.
+        runCatching {
+            val journal = journalFile
+            if (journal != null && journal.isFile) {
+                journal.copyTo(importBackupJournalFile ?: return@runCatching, overwrite = true)
+            } else {
+                importBackupJournalFile?.delete()
+            }
+        }
+        true
+    }
+
+    /** True when an overwrite import left a snapshot that can be restored. */
+    fun hasImportBackup(): Boolean = synchronized(lock) {
+        importBackupFile?.isFile == true
+    }
+
+    /**
+     * Put the pre-import snapshot back. Used by the explicit recovery entry;
+     * returns false when there is nothing (readable) to restore.
+     */
+    fun restoreImportBackup(): Boolean = synchronized(lock) {
+        val backup = importBackupFile ?: return@synchronized false
+        val decoded = decode(backup) ?: return@synchronized false
+        if (runCatching { backup.copyTo(file, overwrite = true) }.isFailure) {
+            return@synchronized false
+        }
+        val journal = importBackupJournalFile
+        if (journal?.isFile == true) {
+            runCatching { journal.copyTo(journalFile!!, overwrite = true) }
+        } else {
+            clearJournal()
+        }
+        adopt(decoded)
+        cached = applyJournal(compact(decoded.state))
+        revision += 1
+        notifyWrite()
+        true
     }
 
     private fun commit(state: ReadingState) {
@@ -160,15 +212,24 @@ class ReadingStateStore(
     /**
      * Save just the reader's place. Small atomic write, no rewrite of the whole
      * document; the in-memory state already carries it, so sync/export see it.
+     *
+     * The journal carries the time of the actual position change: `lastReadAt`
+     * is what the merge uses to pick a resume point, so a page turn that only
+     * wrote the journal used to travel with the old timestamp and could lose to
+     * the other device's earlier position.
      */
     fun saveReaderPoint(bookId: String, paragraphId: String?, position: ReaderPosition) {
         synchronized(lock) {
             val book = cached.books[bookId] ?: BookProgress(bookId = bookId)
+            val at = now()
+            val anchor = paragraphId ?: book.paragraphId
+            val moved = anchor != book.paragraphId || book.reader != position
             val next = cached.copy(
                 books = cached.books + (
                     bookId to book.copy(
-                        paragraphId = paragraphId ?: book.paragraphId,
+                        paragraphId = anchor,
                         reader = position,
+                        lastReadAt = if (moved) at else book.lastReadAt,
                     )
                     ),
             )
@@ -178,7 +239,7 @@ class ReadingStateStore(
                     journal,
                     PagelenceJson.encodeToString(
                         ReaderJournal.serializer(),
-                        ReaderJournal(bookId, paragraphId, position, now()),
+                        ReaderJournal(bookId, anchor, position, at),
                     ),
                 )
             }.isSuccess
@@ -197,18 +258,37 @@ class ReadingStateStore(
         runCatching { journalFile?.delete() }
     }
 
+    /**
+     * Replay the queued page turn on load.
+     *
+     * A journal can belong to a book the main document does not know yet: the
+     * very first open writes the journal before any full save creates the
+     * `books` entry. Dropping it lost the reader's place on the next launch, so
+     * the entry is created from the journal instead.
+     */
     private fun applyJournal(state: ReadingState): ReadingState {
         val journal = readJournal() ?: return state
         if (journal.position.unitId.isBlank()) return state
-        val book = state.books[journal.bookId] ?: run {
+        val book = state.books[journal.bookId]
+        if (book != null && !journalIsNewer(journal, book)) {
+            // The document was written after this journal (an import, a full
+            // save, a restored snapshot): the journal is stale.
             clearJournal()
             return state
         }
-        val resumed = book.copy(
-            paragraphId = journal.paragraphId ?: book.paragraphId,
+        val resumed = (book ?: BookProgress(bookId = journal.bookId)).copy(
+            paragraphId = journal.paragraphId ?: book?.paragraphId,
             reader = journal.position,
+            lastReadAt = journal.savedAt,
         )
         return state.copy(books = state.books + (journal.bookId to resumed))
+    }
+
+    private fun journalIsNewer(journal: ReaderJournal, book: BookProgress): Boolean {
+        val saved = runCatching { Instant.parse(journal.savedAt) }.getOrNull() ?: return true
+        val stored = book.lastReadAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            ?: return true
+        return !saved.isBefore(stored)
     }
 
     private fun readJournal(): ReaderJournal? {
@@ -237,7 +317,7 @@ class ReadingStateStore(
             state.annotations.filterNot { annotation -> deletedBefore(annotation.deletedAt, cutoff) }
         }
         val guides = state.preferences.seenGuideUnits.filter { it.substringBefore("::") in state.books.keys }
-        val lookups = LookupHistoryRules.sanitize(state.lookupHistory)
+        val lookups = LookupHistoryRules.sanitize(state.lookupHistory, clearedAt = state.lookupHistoryClearedAt)
         if (cards.size == state.wordCards.size &&
             annotations.size == state.annotations.size &&
             guides.size == state.preferences.seenGuideUnits.size &&
@@ -475,15 +555,29 @@ class StateLookupHistoryRepository(
     }
 
     override fun clear() {
-        store.update { state -> state.copy(lookupHistory = LookupHistoryRules.clear()) }
+        val at = now()
+        store.update { state ->
+            state.copy(lookupHistory = LookupHistoryRules.clear(), lookupHistoryClearedAt = at)
+        }
     }
 }
 
 /** Preferences persisted in [ReadingStateStore]. */
-class StatePreferencesRepository(private val store: ReadingStateStore) {    fun preferences(): Preferences = store.state().preferences
+class StatePreferencesRepository(private val store: ReadingStateStore) {
+    fun preferences(): Preferences = store.state().preferences
 
     fun save(preferences: Preferences): Preferences {
         store.update { it.copy(preferences = preferences) }
+        return store.state().preferences
+    }
+
+    /**
+     * Change fields inside one store transaction. Two quick taps (font size,
+     * then line spacing) each used to write a whole `Preferences` built from a
+     * stale copy, so the later write silently dropped the earlier change.
+     */
+    fun update(transform: (Preferences) -> Preferences): Preferences {
+        store.update { state -> state.copy(preferences = transform(state.preferences)) }
         return store.state().preferences
     }
 }

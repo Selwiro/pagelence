@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import com.pagelence.core.prefs.FontSize
 import com.pagelence.core.prefs.LineSpacing
 import com.pagelence.core.prefs.PageMargin
+import com.pagelence.core.prefs.ParagraphSpacing
 import com.pagelence.core.prefs.Preferences
+import com.pagelence.core.prefs.TapTurnZone
 import com.pagelence.core.progress.AnnotationKind
 import com.pagelence.uim3.Strings
 import com.pagelence.uim3.model.AnnotationUi
@@ -51,6 +53,7 @@ import com.pagelence.uieink.components.InkTextButton
 import com.pagelence.uieink.components.InkTopBar
 import com.pagelence.uieink.theme.LocalInkColors
 import com.pagelence.uieink.theme.LocalInkTypography
+import com.pagelence.uieink.theme.InkPagePadding
 
 /**
  * 底部菜单：四个入口 + 可展开的内联阅读设置。
@@ -72,7 +75,10 @@ internal fun EinkReaderDock(
     onOpenSettings: () -> Unit,
     onFontSize: (FontSize) -> Unit,
     onLineSpacing: (LineSpacing) -> Unit,
+    onParagraphSpacing: (ParagraphSpacing) -> Unit,
     onPageMargin: (PageMargin) -> Unit,
+    onTapTurnZone: (TapTurnZone) -> Unit,
+    onLeftHanded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalInkColors.current
@@ -91,7 +97,7 @@ internal fun EinkReaderDock(
                         .fillMaxWidth()
                         .heightIn(max = panelMaxHeight)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = InkPagePadding, vertical = 10.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         InkText(
@@ -119,6 +125,16 @@ internal fun EinkReaderDock(
                         onSelect = onLineSpacing,
                     )
                     InkOptionRow(
+                        label = strings.paragraphSpacing,
+                        options = listOf(
+                            ParagraphSpacing.COMPACT to strings.lineSpacingCompact,
+                            ParagraphSpacing.NORMAL to strings.lineSpacingNormal,
+                            ParagraphSpacing.RELAXED to strings.lineSpacingRelaxed,
+                        ),
+                        selected = preference.paragraphSpacing,
+                        onSelect = onParagraphSpacing,
+                    )
+                    InkOptionRow(
                         label = strings.pageMargin,
                         options = listOf(
                             PageMargin.NARROW to strings.pageMarginNarrow,
@@ -127,6 +143,27 @@ internal fun EinkReaderDock(
                         ),
                         selected = preference.pageMargin,
                         onSelect = onPageMargin,
+                    )
+                    // T183: 留白分区与手机版同一套规则。
+                    InkOptionRow(
+                        label = strings.tapTurnZone,
+                        options = listOf(
+                            TapTurnZone.OFF to strings.tapTurnZoneOff,
+                            TapTurnZone.NARROW to strings.tapTurnZoneNarrow,
+                            TapTurnZone.STANDARD to strings.tapTurnZoneStandard,
+                            TapTurnZone.WIDE to strings.tapTurnZoneWide,
+                        ),
+                        selected = preference.tapTurnZone,
+                        onSelect = onTapTurnZone,
+                    )
+                    InkOptionRow(
+                        label = strings.leftHanded,
+                        options = listOf(
+                            false to strings.leftHandedOff,
+                            true to strings.leftHandedOn,
+                        ),
+                        selected = preference.leftHanded,
+                        onSelect = onLeftHanded,
                     )
                     InkText(
                         strings.einkTypographyHint,
@@ -226,7 +263,7 @@ internal fun EinkTocPage(
                 strings.tocHint,
                 style = typography.caption,
                 color = colors.inkMuted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 8.dp),
             )
             toc.forEach { chapter ->
                 InkSectionLabel(chapter.title)
@@ -241,7 +278,7 @@ internal fun EinkTocPage(
                                 indication = null,
                                 onClick = { onOpen(unit.id) },
                             )
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = InkPagePadding, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         InkText(

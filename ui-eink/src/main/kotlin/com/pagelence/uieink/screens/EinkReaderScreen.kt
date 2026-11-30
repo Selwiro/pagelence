@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.focusable
@@ -42,6 +43,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -52,15 +54,20 @@ import com.pagelence.core.prefs.FontSize
 import com.pagelence.core.prefs.GuideMode
 import com.pagelence.core.prefs.LineSpacing
 import com.pagelence.core.prefs.PageMargin
+import com.pagelence.core.prefs.ParagraphSpacing
+import com.pagelence.core.prefs.TapTurnZone
 import com.pagelence.core.progress.ReaderPhase
 import com.pagelence.core.reading.SentencePage
 import com.pagelence.presentation.eink.EinkAction
+import com.pagelence.presentation.eink.EinkLayoutRules
+import com.pagelence.presentation.eink.EinkResumeRules
 import com.pagelence.presentation.eink.EinkKeyMap
 import com.pagelence.presentation.eink.EinkRefreshRules
 import com.pagelence.presentation.eink.EinkRefreshSettings
 import com.pagelence.presentation.eink.EinkRefreshState
 import com.pagelence.presentation.reader.ReaderFlow
 import com.pagelence.presentation.reader.ReaderPage
+import com.pagelence.presentation.reader.ReaderTapRules
 import com.pagelence.presentation.text.WordBoundary
 import com.pagelence.uim3.Strings
 import com.pagelence.uim3.model.AnnotationUi
@@ -78,6 +85,7 @@ import com.pagelence.uieink.components.InkTopBar
 import com.pagelence.uieink.theme.LocalInkColors
 import com.pagelence.uieink.theme.LocalInkTypography
 import com.pagelence.uieink.theme.einkPageMargin
+import com.pagelence.uieink.theme.einkParagraphSpacing
 import com.pagelence.uieink.theme.einkReadingStyle
 import kotlin.math.roundToInt
 
@@ -114,7 +122,10 @@ fun EinkReaderScreen(
     onOpenAnnotation: (AnnotationUi) -> Unit,
     onFontSize: (FontSize) -> Unit,
     onLineSpacing: (LineSpacing) -> Unit,
+    onParagraphSpacing: (ParagraphSpacing) -> Unit,
     onPageMargin: (PageMargin) -> Unit,
+    onTapTurnZone: (TapTurnZone) -> Unit,
+    onLeftHanded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     refreshSettings: EinkRefreshSettings = EinkRefreshSettings.Default,
 ) {
@@ -238,13 +249,36 @@ fun EinkReaderScreen(
                         refreshState = decision.state
                         if (decision.fullRefresh) onFullRefresh()
                     }
-                    // 搜索 / 笔记列表要求定位到某一句：找到它所在的正文页并翻过去。
-                    LaunchedEffect(state.jumpTarget, pages.size) {
+                    // 搜索 / 笔记列表要求定位到某一句：与普通版同一口径，先按
+                    // 「段 + 句序号」找到该句所在的正文页，找不到再退到只按段。
+                    LaunchedEffect(state.jumpTarget?.token, pages.size) {
                         val target = state.jumpTarget ?: return@LaunchedEffect
                         val textPages = pages.withIndex().filter { it.value is ReaderPage.Text }
-                        val hit = textPages.firstOrNull { (_, page) ->
-                            val text = page as ReaderPage.Text
-                            text.page.chunks.any { it.paragraphId == target.paragraphId }
+                        val paragraphIndex = state.paragraphs.indexOfFirst {
+                            it.id == target.paragraphId
+                        }
+                        val sentenceIndex = state.paragraphs.getOrNull(paragraphIndex)
+                            ?.sentences
+                            ?.indexOfFirst { it.number == target.sentenceNumber }
+                            ?: -1
+                        val exact = if (sentenceIndex >= 0) {
+                            textPages.firstOrNull { (_, page) ->
+                                (page as ReaderPage.Text).page.chunks.any { chunk ->
+                                    chunk.paragraphId == target.paragraphId &&
+                                        sentenceIndex >= chunk.sentenceStart &&
+                                        sentenceIndex < chunk.sentenceEndExclusive
+                                }
+                            }
+                        } else {
+                            null
+                        }
+                        // The paragraph may have moved across pages after a font
+                        // change; landing on its first page is still better than
+                        // leaving the reader where it was.
+                        val hit = exact ?: textPages.firstOrNull { (_, page) ->
+                            (page as ReaderPage.Text).page.chunks.any {
+                                it.paragraphId == target.paragraphId
+                            }
                         }
                         if (hit != null) cursor = hit.index
                         onJumpHandled()
@@ -265,12 +299,54 @@ fun EinkReaderScreen(
                         dockVisible = !dockVisible
                         if (!dockVisible) settingsOpen = false
                     }
+                    // T183: 正文留白分区。点到字仍是点词；只有留白进这里。
+                    val pageWidthDp = maxWidth.value
+                    fun routeBlankTap(pageX: Float) {
+                        val xDp = with(density) { pageX.toDp().value }
+                        when (
+                            ReaderTapRules.zoneFor(
+                                xDp = xDp,
+                                pageWidthDp = pageWidthDp,
+                                preset = state.preference.tapTurnZone,
+                                leftHanded = state.preference.leftHanded,
+                            )
+                        ) {
+                            ReaderTapRules.Zone.PREVIOUS ->
+                                if (cursor > 0) turnPrevious() else toggleDock()
+
+                            ReaderTapRules.Zone.NEXT ->
+                                if (cursor < pages.lastIndex) turnNext() else toggleDock()
+
+                            ReaderTapRules.Zone.MENU -> toggleDock()
+                        }
+                    }
                     Column(Modifier.fillMaxSize()) {
                         Box(
                             Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .padding(top = 10.dp, bottom = 4.dp)
+                                .pointerInput(state.unitId, pages.size) {
+                                    // 左右滑动翻页：与点按翻页带、实体键同一套动作。
+                                    // 只认水平拖动，纵向滚动与点词不受影响。
+                                    val threshold = 56.dp.toPx()
+                                    var total = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { total = 0f },
+                                        onDragCancel = { total = 0f },
+                                        onDragEnd = {
+                                            when {
+                                                total <= -threshold -> turnNext()
+                                                total >= threshold -> turnPrevious()
+                                            }
+                                            total = 0f
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            total += dragAmount
+                                            change.consume()
+                                        },
+                                    )
+                                }
                                 .focusRequester(focusRequester)
                                 .focusable()
                                 .onPreviewKeyEvent { event ->
@@ -309,6 +385,7 @@ fun EinkReaderScreen(
                                         strings = strings,
                                         state = state,
                                         guide = guide,
+                                        margin = margin,
                                         onBlankTap = toggleDock,
                                         onStart = {
                                             val first = pages.indexOfFirst { it is ReaderPage.Text }
@@ -320,8 +397,7 @@ fun EinkReaderScreen(
                                         state = state,
                                         page = page.page,
                                         margin = margin,
-                                        onPrevious = turnPrevious,
-                                        onNext = turnNext,
+                                        onBlankTapAt = ::routeBlankTap,
                                         onWordClick = { paragraphId, sentenceNumber, spelling, start, end ->
                                             dockVisible = false
                                             actionTarget = null
@@ -331,15 +407,13 @@ fun EinkReaderScreen(
                                         onSentenceTap = { paragraphId, sentenceNumber ->
                                             actionTarget = paragraphId to sentenceNumber
                                         },
-                                        onBlankTap = toggleDock,
                                     )
                                     is ReaderPage.TextScroll -> TextPageView(
                                         strings = strings,
                                         state = state,
                                         page = textPages.firstOrNull(),
                                         margin = margin,
-                                        onPrevious = turnPrevious,
-                                        onNext = turnNext,
+                                        onBlankTapAt = { toggleDock() },
                                         onWordClick = { paragraphId, sentenceNumber, spelling, start, end ->
                                             dockVisible = false
                                             onWordClick(paragraphId, sentenceNumber, spelling, start, end)
@@ -348,12 +422,12 @@ fun EinkReaderScreen(
                                         onSentenceTap = { paragraphId, sentenceNumber ->
                                             actionTarget = paragraphId to sentenceNumber
                                         },
-                                        onBlankTap = toggleDock,
                                     )
                                     is ReaderPage.Quiz -> QuizPageView(
                                         strings = strings,
                                         state = state,
                                         index = page.index,
+                                        margin = margin,
                                         onSelect = onSelectOption,
                                         onSubmit = onSubmitQuiz,
                                         onNextUnit = onNextUnit,
@@ -362,6 +436,7 @@ fun EinkReaderScreen(
                                     is ReaderPage.Grammar -> GrammarPageView(
                                         strings = strings,
                                         grammar = state.grammar,
+                                        margin = margin,
                                         hasNextUnit = state.hasNextUnit,
                                         onNextUnit = onNextUnit,
                                         onBlankTap = toggleDock,
@@ -433,7 +508,10 @@ fun EinkReaderScreen(
                 },
                 onFontSize = onFontSize,
                 onLineSpacing = onLineSpacing,
+                onParagraphSpacing = onParagraphSpacing,
                 onPageMargin = onPageMargin,
+                onTapTurnZone = onTapTurnZone,
+                onLeftHanded = onLeftHanded,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -486,6 +564,7 @@ private fun GuidePage(
     strings: Strings,
     state: ReaderUiState,
     guide: GuideCopy?,
+    margin: Dp,
     onBlankTap: () -> Unit,
     onStart: () -> Unit,
 ) {
@@ -496,7 +575,8 @@ private fun GuidePage(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .clickable(interactionSource = interaction, indication = null, onClick = onBlankTap),
+            .clickable(interactionSource = interaction, indication = null, onClick = onBlankTap)
+            .padding(horizontal = margin),
     ) {
         InkText(strings.readingGuide, style = typography.caption, color = colors.inkMuted)
         Spacer(Modifier.height(6.dp))
@@ -523,12 +603,11 @@ private fun TextPageView(
     state: ReaderUiState,
     page: SentencePage?,
     margin: Dp,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
+    /** T183: blank tap at page x; the caller routes it into the bands or the menu. */
+    onBlankTapAt: (pageX: Float) -> Unit,
     onWordClick: (String, Int, String, Int, Int) -> Unit,
     markMode: Boolean,
     onSentenceTap: (String, Int) -> Unit,
-    onBlankTap: () -> Unit,
 ) {
     val typography = LocalInkTypography.current
     val colors = LocalInkColors.current
@@ -543,18 +622,17 @@ private fun TextPageView(
         return
     }
     Box(Modifier.fillMaxSize()) {
-        // 菜单挂在滚动列的空白处：句子与按钮先消费自己的点击，剩下的空白落到
-        // 列本身，呼出底部菜单。拖动仍由 verticalScroll 处理。
-        val blankInteraction = remember { MutableInteractionSource() }
+        // T183: 点按落在留白上时按分区翻页或呼出菜单；句子与按钮先消费自己的
+        // 点击。检测层在 margin 内边距之外，offset.x 就是页面坐标。拖动仍由
+        // verticalScroll 处理。
+        val marginPx = with(LocalDensity.current) { margin.toPx() }
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .clickable(
-                    interactionSource = blankInteraction,
-                    indication = null,
-                    onClick = onBlankTap,
-                )
+                .pointerInput(page, margin) {
+                    detectTapGestures { offset -> onBlankTapAt(offset.x) }
+                }
                 .padding(horizontal = margin),
         ) {
             page.chunks.forEach { chunk ->
@@ -565,7 +643,11 @@ private fun TextPageView(
                 if (start == end) return@forEach
                 paragraph.sentences.subList(start, end).forEachIndexed { index, sentence ->
                     // 段首留白与分页测量里的 22dp 对应，段内句子之间 4dp。
-                    Spacer(Modifier.height(if (index == 0) 22.dp else 4.dp))
+                    Spacer(
+                        Modifier.height(
+                            if (index == 0) einkParagraphSpacing(state.preference) else 4.dp,
+                        ),
+                    )
                     InkSentence(
                         sentence = sentence,
                         paragraphId = paragraph.id,
@@ -575,14 +657,13 @@ private fun TextPageView(
                         markMode = markMode,
                         onSentenceTap = onSentenceTap,
                         showTranslation = state.preference.showAllTranslations,
+                        onBlankTapAt = onBlankTapAt,
+                        textLeftPx = marginPx,
                     )
                 }
             }
             Spacer(Modifier.height(24.dp))
         }
-        // 翻页带只占左右留白，不遮正文中间，点词由正文自己处理。
-        PageTurnZone(Modifier.align(Alignment.CenterStart), onClick = onPrevious)
-        PageTurnZone(Modifier.align(Alignment.CenterEnd), onClick = onNext)
     }
 }
 
@@ -604,6 +685,8 @@ private fun InkSentence(
     markMode: Boolean,
     onSentenceTap: (String, Int) -> Unit,
     showTranslation: Boolean,
+    onBlankTapAt: (pageX: Float) -> Unit = {},
+    textLeftPx: Float = 0f,
 ) {
     val colors = LocalInkColors.current
     var layout by remember(sentence.text) { mutableStateOf<TextLayoutResult?>(null) }
@@ -643,6 +726,11 @@ private fun InkSentence(
                         }
                         val result = layout ?: return@detectTapGestures
                         val index = result.getOffsetForPosition(offset)
+                        // T183: 只有落在字附近才算点词；行尾留白交给翻页分区。
+                        if (!isNearGlyph(result, offset, 6.dp.toPx(), 6.dp.toPx())) {
+                            onBlankTapAt(textLeftPx + offset.x)
+                            return@detectTapGestures
+                        }
                         WordBoundary.wordAt(sentence.text, index)?.let { hit ->
                             onWordClick(paragraphId, sentence.number, hit.text, hit.start, hit.end)
                         }
@@ -690,21 +778,11 @@ private fun ReaderToolbar(
 }
 
 @Composable
-private fun PageTurnZone(modifier: Modifier, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier
-            .width(22.dp)
-            .fillMaxHeight()
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-    )
-}
-
-@Composable
 private fun QuizPageView(
     strings: Strings,
     state: ReaderUiState,
     index: Int,
+    margin: Dp,
     onSelect: (Int, Int) -> Unit,
     onSubmit: () -> Unit,
     onNextUnit: () -> Unit,
@@ -721,7 +799,8 @@ private fun QuizPageView(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .clickable(interactionSource = interaction, indication = null, onClick = onBlankTap),
+            .clickable(interactionSource = interaction, indication = null, onClick = onBlankTap)
+            .padding(horizontal = margin),
     ) {
         InkText(
             strings.pageQuiz.format(index + 1, state.quiz.size),
@@ -775,6 +854,7 @@ private fun QuizPageView(
 private fun GrammarPageView(
     strings: Strings,
     grammar: GrammarUi?,
+    margin: Dp,
     hasNextUnit: Boolean,
     onNextUnit: () -> Unit,
     onBlankTap: () -> Unit,
@@ -787,7 +867,8 @@ private fun GrammarPageView(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .clickable(interactionSource = interaction, indication = null, onClick = onBlankTap),
+            .clickable(interactionSource = interaction, indication = null, onClick = onBlankTap)
+            .padding(horizontal = margin),
     ) {
         InkText(strings.grammar, style = typography.caption, color = colors.inkMuted)
         Spacer(Modifier.height(6.dp))
@@ -870,7 +951,15 @@ private fun initialCursor(state: ReaderUiState, pages: List<ReaderPage>): Int {
     val grammar = pages.indexOfFirst { it is ReaderPage.Grammar }
     val target = when (state.resumePhase) {
         ReaderPhase.GUIDE -> pages.indexOfFirst { it is ReaderPage.Guide }
-        ReaderPhase.TEXT -> if (firstText < 0) 0 else firstText + state.resumeTextPage
+        // A stored text page number came from another screen size: clamp it to
+        // the text pages, otherwise a smaller e-ink screen resumed inside the
+        // quiz or grammar page. The paragraph anchor is preferred when present.
+        ReaderPhase.TEXT -> if (firstText < 0) {
+            0
+        } else {
+            val textCount = pages.count { it is ReaderPage.Text }
+            firstText + EinkResumeRules.textPage(state.resumeTextPage, textCount)
+        }
         ReaderPhase.QUIZ -> if (firstQuiz < 0) 0 else firstQuiz
         ReaderPhase.GRAMMAR -> if (grammar < 0) 0 else grammar
     }
@@ -888,4 +977,25 @@ private fun reportOf(page: ReaderPage, pages: List<ReaderPage>): Triple<ReaderPh
     is ReaderPage.Grammar -> Triple(ReaderPhase.GRAMMAR, 0, null)
     is ReaderPage.TextScroll -> Triple(ReaderPhase.TEXT, 0, null)
     is ReaderPage.PreviousUnit, is ReaderPage.NextUnit -> null
+}
+
+/**
+ * T183: whether a tap lands on (or within a thumb of) a glyph. Same tolerance
+ * as the phone shell's `isNearGlyph`; blank areas route into the page-turn
+ * bands instead of looking up the nearest word.
+ */
+private fun isNearGlyph(
+    layout: TextLayoutResult,
+    offset: Offset,
+    slopX: Float,
+    slopY: Float,
+): Boolean {
+    val length = layout.layoutInput.text.length
+    if (length == 0) return false
+    val index = layout.getOffsetForPosition(offset).coerceIn(0, length - 1)
+    val box = layout.getBoundingBox(index)
+    return offset.x >= box.left - slopX &&
+        offset.x <= box.right + slopX &&
+        offset.y >= box.top - slopY &&
+        offset.y <= box.bottom + slopY
 }

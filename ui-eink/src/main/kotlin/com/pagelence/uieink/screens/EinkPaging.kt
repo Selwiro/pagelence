@@ -21,6 +21,7 @@ import com.pagelence.presentation.pagination.PaginationFingerprint
 import com.pagelence.presentation.pagination.PaginationKey
 import com.pagelence.uim3.model.ParagraphUi
 import com.pagelence.uim3.model.ReaderUiState
+import com.pagelence.uieink.theme.einkParagraphSpacing
 import com.pagelence.uieink.theme.einkReadingStyle
 
 /** 最近翻过的单元，避免来回换单元时重新测量（与普通版同口径）。 */
@@ -52,6 +53,7 @@ internal fun rememberEinkTextPages(
         fontSize = preference.fontSize,
         readingFont = ReadingFont.SERIF,
         lineSpacing = preference.lineSpacing,
+        paragraphSpacing = preference.paragraphSpacing,
         pageMargin = preference.pageMargin,
         showAllTranslations = showAllTranslations,
         language = state.language,
@@ -64,8 +66,19 @@ internal fun rememberEinkTextPages(
             // 页脚占一行，分页时先扣掉，避免最后一句被页脚压住。
             val usableHeight = with(density) { (pageHeightPx - 44.dp.toPx()).toInt() }
                 .coerceAtLeast(200)
+            val paragraphGapPx = with(density) {
+                einkParagraphSpacing(preference).toPx()
+            }
             val measured = state.paragraphs.flatMap { paragraph ->
-                measureParagraph(paragraph, measurer, readingStyle, contentWidthPx, density, showAllTranslations)
+                measureParagraph(
+                    paragraph,
+                    measurer,
+                    readingStyle,
+                    contentWidthPx,
+                    density,
+                    showAllTranslations,
+                    paragraphGapPx,
+                )
             }
             SentencePaginator.paginate(measured, usableHeight)
         }
@@ -79,6 +92,8 @@ private fun measureParagraph(
     contentWidthPx: Int,
     density: Density,
     showAllTranslations: Boolean,
+    /** T184: the renderer's paragraph gap, in px. */
+    paragraphGapPx: Float,
 ): List<MeasuredSentence> = with(density) {
     val width = contentWidthPx.coerceAtLeast(1)
     paragraph.sentences.mapIndexed { index, sentence ->
@@ -103,7 +118,7 @@ private fun measureParagraph(
             paragraphId = paragraph.id,
             sentenceIndex = index,
             heightPx = (textHeight + translationHeight + 4.dp.toPx()).toInt(),
-            leadingHeightPx = if (index == 0) 22.dp.toPx().toInt() else 0,
+            leadingHeightPx = if (index == 0) paragraphGapPx.toInt() else 0,
         )
     }
 }

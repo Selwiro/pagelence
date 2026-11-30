@@ -28,6 +28,7 @@ import com.pagelence.uieink.components.InkText
 import com.pagelence.uieink.components.InkTopBar
 import com.pagelence.uieink.theme.LocalInkColors
 import com.pagelence.uieink.theme.LocalInkTypography
+import com.pagelence.uieink.theme.InkPagePadding
 
 /**
  * 书籍详情：排版封面 + 基本信息 + 简介 + 章节目录 + 加入书架 / 立即阅读。
@@ -50,7 +51,7 @@ fun EinkBookDetailScreen(
     Column(modifier.fillMaxSize()) {
         InkTopBar(title = strings.details, subtitle = detail.title, backLabel = strings.back, onBack = onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 12.dp)) {
                 Box(
                     Modifier
                         .width(96.dp)
@@ -88,7 +89,7 @@ fun EinkBookDetailScreen(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding)) {
                 InkButton(
                     label = if (detail.onShelf) strings.viewInShelf else strings.addToShelf,
                     onClick = if (detail.onShelf) onBack else onToggleShelf,
@@ -107,7 +108,7 @@ fun EinkBookDetailScreen(
                 InkText(
                     description,
                     style = typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 4.dp),
                 )
             }
             InkSectionLabel(strings.bookInfo)

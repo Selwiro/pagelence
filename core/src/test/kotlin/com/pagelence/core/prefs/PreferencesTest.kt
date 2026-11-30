@@ -22,7 +22,10 @@ class PreferencesTest {
         assertEquals(FontSize.MEDIUM, preferences.fontSize)
         assertEquals(ReadingFont.SANS, preferences.readingFont)
         assertEquals(LineSpacing.NORMAL, preferences.lineSpacing)
+        assertEquals(ParagraphSpacing.NORMAL, preferences.paragraphSpacing)
         assertEquals(PageMargin.NORMAL, preferences.pageMargin)
+        assertEquals(TapTurnZone.STANDARD, preferences.tapTurnZone)
+        assertTrue(!preferences.leftHanded)
         assertTrue(!preferences.showAllTranslations)
         assertTrue(preferences.annotateHints)
         assertEquals(emptyList(), preferences.handledOffers)
@@ -47,7 +50,9 @@ class PreferencesTest {
             put("fontSize", JsonPrimitive("huge"))
             put("readingFont", JsonPrimitive("mono"))
             put("lineSpacing", JsonPrimitive("double"))
+            put("paragraphSpacing", JsonPrimitive("double"))
             put("pageMargin", JsonPrimitive("huge"))
+            put("tapTurnZone", JsonPrimitive("huge"))
         }
         assertEquals(Preferences(), Preferences.restore(raw))
     }
@@ -127,13 +132,18 @@ class PreferencesTest {
             fontSize = FontSize.LARGE,
             readingFont = ReadingFont.SERIF,
             lineSpacing = LineSpacing.COMPACT,
+            paragraphSpacing = ParagraphSpacing.RELAXED,
             pageMargin = PageMargin.NARROW,
+            tapTurnZone = TapTurnZone.WIDE,
+            leftHanded = true,
             showAllTranslations = true,
         )
         val json = PagelenceJson.encodeToString(Preferences.serializer(), preferences)
         listOf(
             "\"en\"", "\"original\"", "\"eink\"", "\"mixed\"", "\"immersive\"",
             "\"dark\"", "\"large\"", "\"serif\"", "\"compact\"", "\"narrow\"",
+            "\"paragraphSpacing\":\"relaxed\"",
+            "\"tapTurnZone\":\"wide\"", "\"leftHanded\":true",
             "\"showAllTranslations\":true",
         )
             .forEach { fragment -> assertTrue(json.contains(fragment), "missing $fragment in $json") }

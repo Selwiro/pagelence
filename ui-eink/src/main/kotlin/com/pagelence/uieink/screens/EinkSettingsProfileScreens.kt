@@ -8,6 +8,7 @@ package com.pagelence.uieink.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,8 @@ import com.pagelence.core.prefs.FontSize
 import com.pagelence.core.prefs.GuideMode
 import com.pagelence.core.prefs.LineSpacing
 import com.pagelence.core.prefs.PageMargin
+import com.pagelence.core.prefs.ParagraphSpacing
+import com.pagelence.core.prefs.TapTurnZone
 import com.pagelence.core.progress.CefrLevel
 import com.pagelence.core.progress.LevelSource
 import com.pagelence.presentation.eink.EinkRefreshPresets
@@ -64,6 +67,7 @@ import com.pagelence.uieink.theme.LocalInkColors
 import com.pagelence.uieink.theme.LocalInkTypography
 import com.pagelence.uieink.theme.einkPageMargin
 import com.pagelence.uieink.theme.einkReadingStyle
+import com.pagelence.uieink.theme.InkPagePadding
 
 /**
  * 设置（T168 结构）：阅读 / 目标与记录 / 外观 / 墨水屏 / 数据 / 关于。
@@ -169,7 +173,7 @@ fun EinkSettingsScreen(
                     selected = forceMoaanRefresh,
                     onClick = { onToggleForceMoaan(!forceMoaanRefresh) },
                 )
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 6.dp)) {
                     InkButton(strings.testFullRefresh, onClick = onTestFullRefresh)
                 }
                 InkDivider()
@@ -247,7 +251,7 @@ fun EinkSettingsScreen(
                             strings.dailyGoalHint,
                             style = typography.caption,
                             color = colors.inkMuted,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 6.dp),
                         )
                         listOf(5, 10, 15, 20, 30).forEach { minutes ->
                             InkSelectRow(
@@ -290,14 +294,17 @@ fun EinkTypographyScreen(
     onBack: () -> Unit,
     onFontSize: (FontSize) -> Unit,
     onLineSpacing: (LineSpacing) -> Unit,
+    onParagraphSpacing: (ParagraphSpacing) -> Unit,
     onPageMargin: (PageMargin) -> Unit,
+    onTapTurnZone: (TapTurnZone) -> Unit,
+    onLeftHanded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
     Column(modifier.fillMaxSize().background(colors.paper)) {
         InkTopBar(title = strings.typography, backLabel = strings.back, onBack = onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = InkPagePadding)) {
             Spacer(Modifier.height(10.dp))
             InkText(strings.typographyPreview, style = typography.uiStrong, color = colors.inkSecondary)
             Spacer(Modifier.height(8.dp))
@@ -334,6 +341,16 @@ fun EinkTypographyScreen(
                 onSelect = onLineSpacing,
             )
             InkOptionRow(
+                label = strings.paragraphSpacing,
+                options = listOf(
+                    ParagraphSpacing.COMPACT to strings.lineSpacingCompact,
+                    ParagraphSpacing.NORMAL to strings.lineSpacingNormal,
+                    ParagraphSpacing.RELAXED to strings.lineSpacingRelaxed,
+                ),
+                selected = settings.paragraphSpacing,
+                onSelect = onParagraphSpacing,
+            )
+            InkOptionRow(
                 label = strings.pageMargin,
                 options = listOf(
                     PageMargin.NARROW to strings.pageMarginNarrow,
@@ -343,8 +360,30 @@ fun EinkTypographyScreen(
                 selected = settings.pageMargin,
                 onSelect = onPageMargin,
             )
+            InkOptionRow(
+                label = strings.tapTurnZone,
+                options = listOf(
+                    TapTurnZone.OFF to strings.tapTurnZoneOff,
+                    TapTurnZone.NARROW to strings.tapTurnZoneNarrow,
+                    TapTurnZone.STANDARD to strings.tapTurnZoneStandard,
+                    TapTurnZone.WIDE to strings.tapTurnZoneWide,
+                ),
+                selected = settings.tapTurnZone,
+                onSelect = onTapTurnZone,
+            )
+            InkOptionRow(
+                label = strings.leftHanded,
+                options = listOf(
+                    false to strings.leftHandedOff,
+                    true to strings.leftHandedOn,
+                ),
+                selected = settings.leftHanded,
+                onSelect = onLeftHanded,
+            )
             Spacer(Modifier.height(10.dp))
             InkText(strings.einkTypographyHint, style = typography.caption, color = colors.inkMuted)
+            Spacer(Modifier.height(6.dp))
+            InkText(strings.tapTurnHint, style = typography.caption, color = colors.inkMuted)
             Spacer(Modifier.height(28.dp))
         }
     }
@@ -357,7 +396,10 @@ fun EinkDictionaryScreen(
     dictionary: DictionaryUiState,
     onBack: () -> Unit,
     onDownload: () -> Unit,
+    onPause: () -> Unit,
     onDelete: () -> Unit,
+    onMeteredConfirm: () -> Unit,
+    onMeteredDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalInkColors.current
@@ -370,7 +412,7 @@ fun EinkDictionaryScreen(
                     it,
                     style = typography.ui,
                     color = colors.inkSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 12.dp),
                 )
             }
             dictionary.version?.let {
@@ -378,7 +420,7 @@ fun EinkDictionaryScreen(
                     strings.dictVersionLabel.format(it),
                     style = typography.ui,
                     color = colors.inkSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 4.dp),
                 )
             }
             dictionary.sizeLabel?.let {
@@ -386,7 +428,7 @@ fun EinkDictionaryScreen(
                     strings.dictSizeLabel.format(it),
                     style = typography.ui,
                     color = colors.inkSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 4.dp),
                 )
             }
             dictionary.installedVersion?.let {
@@ -394,19 +436,46 @@ fun EinkDictionaryScreen(
                     strings.dictInstalled,
                     style = typography.caption,
                     color = colors.inkMuted,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 4.dp),
                 )
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                if (dictionary.canDownload || dictionary.canResume || dictionary.canRetry) {
-                    InkButton(
-                        label = if (dictionary.canRetry) strings.dictRetry else strings.dictDownload,
-                        onClick = onDownload,
-                        primary = true,
+            // A metered network needs an explicit "continue": the shared state
+            // already waits for it, and without these two buttons the e-ink
+            // shell had no way out of that wait at all.
+            if (dictionary.confirmMetered) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 10.dp)) {
+                    InkText(strings.dictMeteredTitle, style = typography.ui)
+                    Spacer(Modifier.height(6.dp))
+                    InkText(
+                        strings.dictMeteredBody.format(dictionary.sizeLabel ?: "—"),
+                        style = typography.caption,
+                        color = colors.inkSecondary,
                     )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        InkButton(label = strings.dictContinue, onClick = onMeteredConfirm, primary = true)
+                        InkTextButton(strings.close, onClick = onMeteredDismiss)
+                    }
                 }
-                if (dictionary.canDelete) {
-                    InkTextButton(strings.dictDelete, onClick = onDelete)
+            } else {
+                Row(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 10.dp)) {
+                    if (dictionary.canDownload || dictionary.canResume || dictionary.canRetry) {
+                        InkButton(
+                            label = when {
+                                dictionary.canRetry -> strings.dictRetry
+                                dictionary.canResume -> strings.dictResume
+                                else -> strings.dictDownload
+                            },
+                            onClick = onDownload,
+                            primary = true,
+                        )
+                    }
+                    if (dictionary.canPause) {
+                        InkTextButton(strings.dictPause, onClick = onPause)
+                    }
+                    if (dictionary.canDelete) {
+                        InkTextButton(strings.dictDelete, onClick = onDelete)
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -414,7 +483,7 @@ fun EinkDictionaryScreen(
                 strings.dictLicenseNote,
                 style = typography.caption,
                 color = colors.inkMuted,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = InkPagePadding),
             )
             Spacer(Modifier.height(28.dp))
         }
@@ -446,7 +515,7 @@ fun EinkProfileScreen(
             )
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 InkSectionLabel(strings.todayLabel)
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Column(Modifier.padding(horizontal = InkPagePadding, vertical = 4.dp)) {
                     InkText(
                         strings.todayProgress.format(profile.todaySeconds / 60, profile.dailyGoalMinutes),
                         style = typography.display,
@@ -516,7 +585,7 @@ fun EinkProfileScreen(
                     strings.heatmapRange.format(HeatmapWeeks),
                     style = typography.caption,
                     color = colors.inkMuted,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 4.dp),
                 )
                 if (!profile.heatmap.isEmpty) {
                     HeatmapGrid(profile.heatmap.weeks.takeLast(HeatmapWeeks))
@@ -526,7 +595,7 @@ fun EinkProfileScreen(
                         strings.heatmapEmpty,
                         style = typography.caption,
                         color = colors.inkMuted,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 6.dp),
                     )
                 }
                 InkDivider()
@@ -571,7 +640,7 @@ fun EinkProfileScreen(
                     strings.dailyGoalHint,
                     style = typography.caption,
                     color = colors.inkMuted,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 6.dp),
                 )
                 listOf(5, 10, 15, 20, 30).forEach { minutes ->
                     InkSelectRow(
@@ -625,14 +694,14 @@ fun EinkAchievementsScreen(
                     strings.achievementWallHint,
                     style = typography.caption,
                     color = colors.inkMuted,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 8.dp),
                 )
                 if (wall.isEmpty) {
                     InkText(
                         strings.achievementWallEmpty,
                         style = typography.body,
                         color = colors.inkSecondary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = InkPagePadding, vertical = 12.dp),
                     )
                 }
                 val unlocked = wall.items.filter { it.unlocked }
@@ -781,7 +850,7 @@ private const val HeatmapWeeks = 26
 private fun HeatmapGrid(weeks: List<List<HeatmapCellUi?>>) {
     if (weeks.isEmpty()) return
     val colors = LocalInkColors.current
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 8.dp)) {
         val columns = weeks.size
         val gap = 2f
         val available = (maxWidth.value - gap * (columns - 1)).coerceAtLeast(4f)
@@ -819,7 +888,7 @@ private fun HeatmapLegend(strings: Strings) {
     val colors = LocalInkColors.current
     val typography = LocalInkTypography.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = InkPagePadding, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         InkText(

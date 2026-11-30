@@ -70,6 +70,11 @@ class FileContentRepository(
      * keep using the JSON tables. Null keeps the JSON fallback below.
      */
     private val lexicon: () -> Lexicon? = { null },
+    /**
+     * Rebuild the downloaded-book index when it cannot be read. The extra index
+     * is derived data, so a corrupt copy must never hide the built-in shelf.
+     */
+    private val repairExtraManifest: (() -> Boolean)? = null,
 ) : ContentRepository {
     /** Convenience for tests and file-based tools. */
     constructor(
@@ -96,7 +101,18 @@ class FileContentRepository(
         extraManifestCache?.let { return it }
         val source = extra ?: return null
         if (!source.exists("books-index.json")) return null
-        return loadManifest(source).also { extraManifestCache = it }
+        // A broken downloaded index is isolated here: `library()` keeps the
+        // built-in books, and the repair hook rebuilds the index from the
+        // installed directories instead of failing the whole shelf.
+        val loaded = runCatching { loadManifest(source) }.getOrNull()
+            ?: repairedExtraManifest(source)
+        return loaded?.also { extraManifestCache = it }
+    }
+
+    private fun repairedExtraManifest(source: ContentSource): ContentManifest? {
+        val repair = repairExtraManifest ?: return null
+        if (!runCatching { repair() }.getOrDefault(false)) return null
+        return runCatching { loadManifest(source) }.getOrNull()
     }
 
     private fun summaries(): List<BookSummary> = manifest().books + extraManifest()?.books.orEmpty()
@@ -113,6 +129,9 @@ class FileContentRepository(
         bookCache.clear()
         indexCache.clear()
         queries.clear()
+        // Word counts are cached per book id; a re-imported book with the same
+        // id must not keep showing the old counts for the rest of the process.
+        occurrences.clear()
         outlineCache.clear()
     }
 
@@ -125,8 +144,12 @@ class FileContentRepository(
         if (!shipped.exists(path)) {
             emptyMap()
         } else {
-            val library = PagelenceJson.decodeFromString<GrammarLibrary>(shipped.readText(path))
-            requireContentVersion(path, library.schemaVersion, GRAMMAR_SCHEMA_VERSION)
+            val library = decodeVersioned(
+                path,
+                shipped.readText(path),
+                GRAMMAR_SCHEMA_VERSION,
+                GrammarLibrary.serializer(),
+            )
             library.points.associateBy { it.id }
         }
     }
@@ -175,9 +198,7 @@ class FileContentRepository(
         val path = summary.path.substringBeforeLast('/') + "/outline.json"
         if (!source.exists(path)) return@getOrPut null
         runCatching {
-            val outline = PagelenceJson.decodeFromString<ContentOutline>(source.readText(path))
-            requireContentVersion(path, outline.schemaVersion, OUTLINE_SCHEMA_VERSION)
-            outline
+            decodeVersioned(path, source.readText(path), OUTLINE_SCHEMA_VERSION, ContentOutline.serializer())
         }.getOrNull()
     }
 
@@ -223,17 +244,18 @@ class FileContentRepository(
     }
 
     companion object {
-        fun loadManifest(source: ContentSource): ContentManifest {
-            val manifest = PagelenceJson.decodeFromString<ContentManifest>(source.readText("books-index.json"))
-            requireContentVersion("books-index.json", manifest.schemaVersion, INDEX_SCHEMA_VERSION)
-            return manifest
-        }
+        fun loadManifest(source: ContentSource): ContentManifest = decodeVersioned(
+            "books-index.json",
+            source.readText("books-index.json"),
+            INDEX_SCHEMA_VERSION,
+            ContentManifest.serializer(),
+        )
 
         /** File-based convenience, used by tests and tools. */
         fun loadManifest(contentDir: Path): ContentManifest = loadManifest(FileContentSource(contentDir))
 
         fun loadBook(source: ContentSource, path: String): Book =
-            PagelenceJson.decodeFromString(source.readText(path))
+            decodeVersioned(path, source.readText(path), BOOK_SCHEMA_VERSION, Book.serializer())
 
         /** File-based convenience, used by tests and tools. */
         fun loadBook(path: Path): Book = loadBook(FileContentSource(path.parent), path.fileName.toString())

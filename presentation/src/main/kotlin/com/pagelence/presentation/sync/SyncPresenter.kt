@@ -30,6 +30,7 @@ class SyncPresenter(private val copy: SyncCopy) {
         notice: String? = null,
         noticeIsError: Boolean = false,
         importPreview: ImportPreviewUi? = null,
+        hasImportBackup: Boolean = false,
     ): SyncUiState {
         val tone: SyncTone
         val statusText: String
@@ -67,6 +68,7 @@ class SyncPresenter(private val copy: SyncCopy) {
             notice = notice,
             noticeIsError = noticeIsError,
             importPreview = importPreview,
+            hasImportBackup = hasImportBackup,
         )
     }
 

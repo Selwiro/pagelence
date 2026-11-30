@@ -3,6 +3,8 @@ package com.pagelence.core.source
 import com.pagelence.core.ContentFixtures
 import com.pagelence.core.content.Book
 import com.pagelence.core.content.ContentManifest
+import com.pagelence.core.content.FileContentRepository
+import com.pagelence.core.content.FileContentSource
 import com.pagelence.core.content.LocalizedText
 import com.pagelence.core.content.PagelenceJson
 import java.io.ByteArrayOutputStream
@@ -116,6 +118,104 @@ class SourceRulesTest {
     }
 
     @Test
+    fun `each source keeps its own download information`() {
+        val first = snapshot("default", book(id = "b1", sha = "a".repeat(64)))
+        val second = snapshot(
+            "custom-x",
+            book(id = "b1", sha = "b".repeat(64)).copy(url = "https://mirror.test/b1.pagelence"),
+        )
+        val merged = CatalogRules.merge(listOf(first, second)).single()
+
+        assertEquals("a".repeat(64), merged.offer("default").sha256)
+        assertEquals("b".repeat(64), merged.offer("custom-x").sha256)
+        assertEquals("https://mirror.test/b1.pagelence", merged.offer("custom-x").url)
+        // Unknown ids fall back to the card copy instead of failing the download.
+        assertEquals(merged.book, merged.offer("gone"))
+    }
+
+    @Test
+    fun `reinstalling the same book id swaps the copy and rebuilds the index`() {
+        val dir = Files.createTempDirectory("pagelence-downloads")
+        val downloads = DownloadedBooks(dir)
+        val first = BookPackageReader.read(zip(), "alice").orFail()
+        downloads.install(first, installedOf(first))
+        val second = BookPackageReader.read(
+            zip(manifest = manifestJson("alice").replace("\"level\":\"B1\"", "\"level\":\"A2\"")),
+            "alice",
+        ).orFail()
+        downloads.install(second, installedOf(second))
+
+        assertEquals(1, downloads.list().size)
+        assertEquals("A2", downloads.list().single().level)
+        val index = FileContentRepository.loadManifest(FileContentSource(dir))
+        assertEquals(listOf("alice"), index.books.map { it.id })
+        assertEquals("A2", index.books.single().level)
+        assertFalse(dir.resolve("books").resolve(".alice.old").toFile().exists(), "no staged copy is left")
+        assertFalse(dir.resolve("books").resolve(".alice.tmp").toFile().exists())
+    }
+
+    @Test
+    fun `a broken downloaded book does not take the rest of the index down`() {
+        val dir = Files.createTempDirectory("pagelence-downloads")
+        val downloads = DownloadedBooks(dir)
+        val packageFile = BookPackageReader.read(zip(), "alice").orFail()
+        downloads.install(packageFile, installedOf(packageFile))
+
+        val broken = dir.resolve("books").resolve("broken")
+        Files.createDirectories(broken)
+        Files.writeString(broken.resolve("installed.json"),
+            PagelenceJson.encodeToString(
+                InstalledBook.serializer(),
+                InstalledBook(
+                    bookId = "broken",
+                    title = LocalizedText(zh = "坏包"),
+                    sourceId = "custom",
+                    sha256 = "c".repeat(64),
+                    installedAt = "2026-11-24T00:00:00Z",
+                ),
+            ),
+        )
+        Files.writeString(broken.resolve("book.json"), "{ not a book")
+
+        downloads.rebuildManifest()
+
+        val index = FileContentRepository.loadManifest(FileContentSource(dir))
+        assertEquals(listOf("alice"), index.books.map { it.id })
+    }
+
+    @Test
+    fun `a corrupt downloaded index keeps the built-in shelf`() {
+        val extra = Files.createTempDirectory("pagelence-extra")
+        Files.writeString(extra.resolve("books-index.json"), "{ broken")
+
+        val repository = FileContentRepository(ContentFixtures.contentDir, extraContentDir = extra)
+
+        assertTrue(repository.library().isNotEmpty(), "the shipped books must survive")
+        assertTrue(repository.book("doctor-dolittle-1920") != null)
+    }
+
+    @Test
+    fun `a corrupt downloaded index is rebuilt from the installed directories`() {
+        val extra = Files.createTempDirectory("pagelence-extra")
+        val downloads = DownloadedBooks(extra)
+        val packageFile = BookPackageReader.read(zip(), "alice").orFail()
+        downloads.install(packageFile, installedOf(packageFile))
+        Files.writeString(extra.resolve("books-index.json"), "{ broken")
+        val repository = FileContentRepository(
+            shipped = FileContentSource(ContentFixtures.contentDir),
+            extra = FileContentSource(extra),
+            repairExtraManifest = {
+                runCatching {
+                    downloads.rebuildManifest()
+                    true
+                }.getOrDefault(false)
+            },
+        )
+
+        assertTrue(repository.library().any { it.id == "alice" }, "the repair hook rebuilds the index")
+    }
+
+    @Test
     fun `package reader accepts a valid format 2 package`() {
         val packageFile = BookPackageReader.read(zip(), expectedBookId = "alice").orFail()
         assertEquals("alice", packageFile.book.id)
@@ -178,6 +278,44 @@ class SourceRulesTest {
         val packageFile = BookPackageReader.read(zip(manifest = personal)).orFail()
         assertEquals("personal-use", packageFile.manifest.licenses.source?.type)
         assertEquals("自备文本，仅限个人使用。", packageFile.manifest.licenses.source?.note)
+    }
+
+    @Test
+    fun `network paths refuse a personal-use package that a local import accepts`() {
+        val root = Files.createTempDirectory("sources")
+        val personal = manifestWith(
+            """{"source":{"type":"personal-use","note":"自备文本，仅限个人使用。"},
+                "creator":{"type":"CC-BY-SA-4.0","url":"https://example.com/licence"}}""",
+        )
+        val bytes = zip(manifest = personal)
+        val catalogBook = book(sha = Hashing.sha256(bytes), size = bytes.size.toLong())
+        val fetcher = FakeFetcher(mutableMapOf(catalogBook.url to HttpResult(200, bytes)))
+        val manager = manager(root, fetcher)
+
+        val downloaded = manager.download(catalogBook, DefaultBookSource.ID)
+        assertTrue(downloaded is SourceResult.Err)
+        assertTrue(downloaded.orError() is SourceError.BadPackage)
+        assertTrue(downloaded.orError().detail.contains("personal-use"), downloaded.orError().detail)
+
+        val url = "https://example.com/personal.pagelence"
+        val fromUrl = manager(root, FakeFetcher(mutableMapOf(url to HttpResult(200, bytes))))
+            .importFromUrl(url)
+        assertTrue(fromUrl is SourceResult.Err)
+        assertTrue(fromUrl.orError().detail.contains("personal-use"), fromUrl.orError().detail)
+
+        // The same bytes are fine when the user picked the file on this device.
+        val local = manager.importPackage(bytes, ImportedSource.LOCAL).orFail()
+        assertEquals("alice", local.bookId)
+    }
+
+    @Test
+    fun `catalog rejects a personal-use entry`() {
+        val personal = book().copy(sourceType = "personal-use")
+        val errors = CatalogRules.validate(
+            SourceCatalog(catalogVersion = "2026-11-20", books = listOf(personal)),
+            appVersionCode = 3,
+        )
+        assertTrue(errors.any { it.contains("personal-use") }, errors.joinToString())
     }
 
     @Test
@@ -473,6 +611,15 @@ class SourceRulesTest {
         }
         return output.toByteArray()
     }
+
+    private fun installedOf(packageFile: BookPackage) = InstalledBook(
+        bookId = packageFile.book.id,
+        title = packageFile.book.title,
+        sourceId = "custom",
+        sha256 = "a".repeat(64),
+        installedAt = "2026-11-24T00:00:00Z",
+        level = packageFile.manifest.level,
+    )
 
     private fun manifestJson(bookId: String) = """
         {"schemaVersion":2,"bookId":"$bookId",

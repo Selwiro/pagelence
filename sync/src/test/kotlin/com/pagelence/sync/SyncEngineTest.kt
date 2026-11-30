@@ -178,6 +178,57 @@ class SyncEngineTest {
     }
 
     @Test
+    fun aRemoteFromANewerBuildIsNeverWrittenBack() {
+        val future = ReadingStateCodec.encode(
+            Fixtures.state(books = mapOf("b" to Fixtures.book())),
+        ).replace("\"schemaVersion\":2", "\"schemaVersion\":3")
+        val remote = FakeRemote(text = future, etag = "\"v1\"")
+        val local = MemoryLocalState(
+            Fixtures.state(books = mapOf("b" to Fixtures.book(units = listOf("u1", "u2")))),
+        )
+
+        val outcome = engine(local, FakeWebDavClient(remote)).sync(credentials, SyncMode.MANUAL)
+
+        val failure = assertIs<SyncOutcome.Failure>(outcome)
+        assertEquals("REMOTE_FUTURE_VERSION", failure.code)
+        assertEquals(future, remote.text, "the newer remote file is left byte for byte")
+        assertEquals(0, remote.puts)
+        assertFalse(Files.exists(dir.resolve("baseline.json")))
+    }
+
+    @Test
+    fun aRemoteThatIsNotAProgressDocumentIsRefused() {
+        val arbitrary = """{"deviceId":"d","updatedAt":"2026-11-21T10:00:00Z","unrelated":1}"""
+        val remote = FakeRemote(text = arbitrary, etag = "\"v1\"")
+        val local = MemoryLocalState(Fixtures.state(books = mapOf("b" to Fixtures.book())))
+
+        val outcome = engine(local, FakeWebDavClient(remote)).sync(credentials, SyncMode.MANUAL)
+
+        assertEquals("REMOTE_DECODE", assertIs<SyncOutcome.Failure>(outcome).code)
+        assertEquals(arbitrary, remote.text)
+        assertEquals(0, remote.puts)
+    }
+
+    @Test
+    fun aFailedRemoteBackupStopsTheUnconditionalWrite() {
+        val remote = FakeRemote(noEtag = true)
+        val client = FakeWebDavClient(remote)
+        val local = MemoryLocalState(Fixtures.state(books = mapOf("b" to Fixtures.book())))
+        assertIs<SyncOutcome.Success>(engine(local, client).sync(credentials, SyncMode.MANUAL))
+        val previous = remote.text
+        // The backup directory cannot be created: a file already occupies its path.
+        Files.writeString(dir.resolve("backups"), "not a directory")
+
+        local.edit { it.copy(updatedAt = "2026-11-21T11:00:00Z", books = mapOf("b" to Fixtures.book(units = listOf("u1", "u2")))) }
+        val outcome = engine(local, client).sync(credentials, SyncMode.MANUAL)
+
+        val failure = assertIs<SyncOutcome.Failure>(outcome)
+        assertEquals("REMOTE_BACKUP_FAILED", failure.code)
+        assertEquals(previous, remote.text, "no overwrite happens without a local copy")
+        assertEquals(1, remote.puts)
+    }
+
+    @Test
     fun remoteDeletedAfterSuccessIsRecreatedWithMustNotExist() {
         val remote = FakeRemote()
         val client = FakeWebDavClient(remote)

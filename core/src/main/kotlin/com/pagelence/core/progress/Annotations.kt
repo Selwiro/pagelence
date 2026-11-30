@@ -149,9 +149,9 @@ object AnnotationRules {
     }
 
     /**
-     * Union by id. A tombstone beats a live copy on the other side because the
-     * reader already acted on the deletion; two live copies resolve by the
-     * later `updatedAt`, ties keep the local one like the word-card merge.
+     * Union by id. A tombstone beats an *older* live copy because the reader
+     * already acted on the deletion; a *newer* live copy means the mark was
+     * deliberately re-added and wins. Ties keep the tombstone (safe default).
      */
     fun merge(local: List<Annotation>, remote: List<Annotation>): List<Annotation> {
         val localById = local.associateBy { it.id }
@@ -165,11 +165,18 @@ object AnnotationRules {
             when {
                 mine == null -> theirs
                 theirs == null -> mine
-                mine.isDeleted -> if (theirs.isDeleted) later(mine, theirs) else mine
-                theirs.isDeleted -> theirs
+                mine.isDeleted && theirs.isDeleted -> later(mine, theirs)
+                mine.isDeleted -> if (isNewer(theirs.updatedAt, mine.updatedAt)) theirs else mine
+                theirs.isDeleted -> if (isNewer(mine.updatedAt, theirs.updatedAt)) mine else theirs
                 else -> later(mine, theirs)
             }
         }
+    }
+
+    private fun isNewer(candidate: String?, current: String?): Boolean {
+        val a = StateMerge.instant(candidate) ?: return false
+        val b = StateMerge.instant(current) ?: return true
+        return a.isAfter(b)
     }
 
     private fun later(local: Annotation, remote: Annotation): Annotation {

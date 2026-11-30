@@ -172,7 +172,10 @@ class SourceManager(
                 sourceName = endpoint.name,
                 endpoint = endpoint.url,
                 line = endpoint.line,
-                catalog = catalog,
+                // Return the same filtered view that was cached: a fresh 200
+                // and a 304 must show the same books, otherwise the store list
+                // changes just because the server answered with a cache hit.
+                catalog = visible,
                 fetchedAt = fetchedAt,
                 fromCache = false,
             ),
@@ -209,6 +212,12 @@ class SourceManager(
             is SourceResult.Ok -> read.value
             is SourceResult.Err -> return read
         }
+        // `personal-use` means the maker supplied the text for their own
+        // reading. A catalog or a direct link is redistribution, so the network
+        // paths refuse it even though a local file import is allowed.
+        if (packageFile.manifest.licenses.source?.type == "personal-use") {
+            return SourceResult.Err(personalUseError())
+        }
         return install(packageFile, response.body, sourceId)
     }
 
@@ -220,7 +229,7 @@ class SourceManager(
      * anything is written. [sourceId] records where it came from
      * ([ImportedSource]).
      */
-    fun importPackage(bytes: ByteArray, sourceId: String): SourceResult<InstalledBook> {
+    fun importPackage(bytes: ByteArray, sourceId: String, fromNetwork: Boolean = false): SourceResult<InstalledBook> {
         if (bytes.isEmpty()) return SourceResult.Err(SourceError.BadPackage("empty file"))
         if (bytes.size > SourceLimits.MAX_PACKAGE_BYTES) {
             return SourceResult.Err(SourceError.TooLarge(bytes.size.toLong()))
@@ -229,8 +238,15 @@ class SourceManager(
             is SourceResult.Ok -> read.value
             is SourceResult.Err -> return read
         }
+        if (fromNetwork && packageFile.manifest.licenses.source?.type == "personal-use") {
+            return SourceResult.Err(personalUseError())
+        }
         return install(packageFile, bytes, sourceId)
     }
+
+    private fun personalUseError(): SourceError = SourceError.BadPackage(
+        "personal-use packages are local-only; download from a catalog or URL is refused",
+    )
 
     /**
      * Import a `.pagelence` package from a direct HTTPS link. Only this one file
@@ -254,7 +270,7 @@ class SourceManager(
         if (response.body.size > SourceLimits.MAX_PACKAGE_BYTES) {
             return SourceResult.Err(SourceError.TooLarge(response.body.size.toLong()))
         }
-        return importPackage(response.body, sourceId)
+        return importPackage(response.body, sourceId, fromNetwork = true)
     }
 
     /** Validate a package and write it under `downloaded/`. */
@@ -283,7 +299,17 @@ class SourceManager(
             chapters = stats.chapters,
             units = stats.units,
         )
-        return SourceResult.Ok(downloads.install(packageFile, installed))
+        // A failed move or a full disk must reach the reader as a normal install
+        // error with a retry, not as an exception escaping the coroutine.
+        return runCatching { downloads.install(packageFile, installed) }
+            .fold(
+                onSuccess = { SourceResult.Ok(it) },
+                onFailure = { error ->
+                    SourceResult.Err(
+                        SourceError.BadPackage("install failed: ${error.message ?: error::class.simpleName}"),
+                    )
+                },
+            )
     }
 
     fun installed(): List<InstalledBook> = downloads.list()

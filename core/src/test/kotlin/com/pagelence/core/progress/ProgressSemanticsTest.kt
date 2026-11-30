@@ -207,6 +207,19 @@ class ProgressSemanticsTest {
     }
 
     @Test
+    fun `restore gives a complete book without a stamp the last activity date`() {
+        val healed = ProgressSemantics.restore(
+            BookProgress(
+                bookId = "test-book",
+                readUnitIds = listOf("u1", "u2", "u3"),
+                lastReadAt = NOW,
+            ),
+            index,
+        )
+        assertEquals(NOW, healed.finishedAt)
+    }
+
+    @Test
     fun `justFinished only fires on the transition`() {
         val before = BookProgress(bookId = "test-book", readUnitIds = listOf("u1", "u2"))
         val after = ProgressSemantics.markUnitRead(before, index, "u3", NOW)

@@ -70,6 +70,12 @@ class StateTransferTest {
     }
 
     @Test
+    fun inspectRejectsAnUnrelatedJsonDocument() {
+        val arbitrary = """{"deviceId":"d","updatedAt":"2026-11-20T10:00:00Z","something":1}"""
+        assertEquals(StateTransfer.Inspection.Invalid, StateTransfer.inspect(arbitrary))
+    }
+
+    @Test
     fun inspectRejectsDocumentsFromANewerBuild() {
         val future = document().copy(schemaVersion = 99)
         assertEquals(

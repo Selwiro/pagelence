@@ -70,6 +70,7 @@ internal fun rememberTextPages(
         fontSize = state.preference.fontSize,
         readingFont = state.preference.readingFont,
         lineSpacing = state.preference.lineSpacing,
+        paragraphSpacing = state.preference.paragraphSpacing,
         pageMargin = state.preference.pageMargin,
         showAllTranslations = state.preference.showAllTranslations,
         language = state.language,
@@ -82,6 +83,9 @@ internal fun rememberTextPages(
             // Leave room for the page indicator chip at the bottom of a text page.
             val usableHeight = with(density) { (pageHeightPx - 42.dp.toPx()).toInt() }
                 .coerceAtLeast(200)
+            val paragraphGapPx = with(density) {
+                state.preference.paragraphSpacing.verticalGap().toPx()
+            }
             val measured = state.paragraphs.flatMap { paragraph ->
                 measureSentences(
                     paragraph = paragraph,
@@ -91,6 +95,7 @@ internal fun rememberTextPages(
                     contentWidthPx = contentWidthPx,
                     density = density,
                     showAllTranslations = state.preference.showAllTranslations,
+                    paragraphGapPx = paragraphGapPx,
                 )
             }
             SentencePaginator.paginate(measured, usableHeight)
@@ -106,6 +111,8 @@ internal fun measureSentences(
     contentWidthPx: Int,
     density: Density,
     showAllTranslations: Boolean,
+    /** T184: the renderer's paragraph gap, in px. */
+    paragraphGapPx: Float,
 ): List<MeasuredSentence> = with(density) {
     val sentenceWidth = contentWidthPx.coerceAtLeast(1)
     paragraph.sentences.mapIndexed { index, sentence ->
@@ -117,7 +124,7 @@ internal fun measureSentences(
             constraints = Constraints(maxWidth = sentenceWidth),
         ).size.height
         val height = textHeight.toFloat() + 4.dp.toPx()
-        val leading = if (index == 0) 22.dp.toPx() else 0f
+        val leading = if (index == 0) paragraphGapPx else 0f
         MeasuredSentence(
             paragraphId = paragraph.id,
             sentenceIndex = index,

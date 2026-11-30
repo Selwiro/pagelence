@@ -57,7 +57,8 @@ sealed interface SyncOutcome {
  * - failures are persisted with a stable category and 30/60/120 s backoff
  *   (capped at two minutes);
  * - with no ETag from the server, the remote copy is saved locally before an
- *   unconditional overwrite, because that write cannot be made safe.
+ *   unconditional overwrite, and the round fails when that copy cannot be
+ *   written (no silent overwrite without a way back).
  */
 class SyncEngine(
     private val client: WebDavClient,
@@ -127,16 +128,32 @@ class SyncEngine(
         while (attempt < maxAttempts) {
             attempt += 1
             val snapshot = local.snapshot()
-            val localState = ReadingStateCodec.decode(snapshot.json)?.state
+            val localRead = ReadingStateCodec.read(snapshot.json)
+            val localState = (localRead as? ReadingStateCodec.Read.Ok)?.decoded?.state
                 ?: return fail(state, SyncException("本机进度文件无法读取", SyncErrorCategory.OTHER, "LOCAL_DECODE"))
             val remote = try {
                 client.get(credentials)
             } catch (error: SyncException) {
                 return fail(state, error)
             }
+            // One acceptance check for sync, import and the store: a file from a
+            // newer build is never written back, and JSON that is not a progress
+            // document is refused instead of being read as "nothing read yet".
             val remoteState = remote?.let { content ->
-                ReadingStateCodec.decode(content.text)?.state
-                    ?: return fail(
+                when (val read = ReadingStateCodec.read(content.text)) {
+                    is ReadingStateCodec.Read.Ok -> read.decoded.state
+
+                    is ReadingStateCodec.Read.Future -> return fail(
+                        state,
+                        SyncException(
+                            "远端进度来自更新的 App 版本（格式 ${read.decoded.sourceVersion}），" +
+                                "本机未改动；请先升级后再同步",
+                            SyncErrorCategory.OTHER,
+                            "REMOTE_FUTURE_VERSION",
+                        ),
+                    )
+
+                    ReadingStateCodec.Read.NotProgress -> return fail(
                         state,
                         SyncException(
                             "远端文件不是有效的进度文件，已停止以免覆盖",
@@ -144,6 +161,7 @@ class SyncEngine(
                             "REMOTE_DECODE",
                         ),
                     )
+                }
             }
             val base = baselineStore.read()?.let { ReadingStateCodec.decode(it)?.state }
 
@@ -290,23 +308,34 @@ class SyncEngine(
         val etag = remote?.etag
         if (etag != null) return PutCondition.IfMatch(etag)
         // No ETag: the server cannot make the write conditional. Keep a local
-        // copy of what is about to be replaced, say so, and overwrite.
+        // copy of what is about to be replaced, say so, and overwrite. If that
+        // copy cannot be written the round must fail: an unconditional write
+        // with no way back is exactly the data loss this guard exists for.
         if (remote != null) {
-            runCatching { backupRemote(remote.text) }
+            backupRemote(remote.text)
             warnings.add(WARNING_REMOTE_BACKUP)
         }
         return PutCondition.Force
     }
 
+    /** Throws when the pre-overwrite copy cannot be written, aborting the round. */
     private fun backupRemote(text: String) {
-        Files.createDirectories(backupDir)
-        val name = "remote-${now().toEpochMilli()}.json"
-        AtomicFiles.write(backupDir.resolve(name), text)
-        val backups = backupDir.toFile()
-            .listFiles { file -> file.name.startsWith("remote-") }
-            ?.sortedByDescending { it.name }
-            .orEmpty()
-        backups.drop(MAX_REMOTE_BACKUPS).forEach { runCatching { it.delete() } }
+        try {
+            Files.createDirectories(backupDir)
+            val name = "remote-${now().toEpochMilli()}.json"
+            AtomicFiles.write(backupDir.resolve(name), text)
+            val backups = backupDir.toFile()
+                .listFiles { file -> file.name.startsWith("remote-") }
+                ?.sortedByDescending { file -> file.name }
+                .orEmpty()
+            backups.drop(MAX_REMOTE_BACKUPS).forEach { runCatching { it.delete() } }
+        } catch (error: Exception) {
+            throw SyncException(
+                "无法在本地保留覆盖前的远端副本，已取消写入；请检查设备存储后重试",
+                SyncErrorCategory.OTHER,
+                "REMOTE_BACKUP_FAILED",
+            )
+        }
     }
 
     private fun isBlank(state: ReadingState): Boolean =
@@ -316,6 +345,8 @@ class SyncEngine(
             state.selfLevel == null &&
             state.levelScore == null &&
             state.recentAssessmentPapers.isEmpty() &&
+            state.annotations.isEmpty() &&
+            state.lookupHistory.isEmpty() &&
             state.preferences == Preferences()
 
     private fun successState(

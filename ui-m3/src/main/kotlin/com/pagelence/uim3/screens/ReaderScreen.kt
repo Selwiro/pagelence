@@ -60,8 +60,10 @@ import com.pagelence.core.prefs.FontSize
 import com.pagelence.core.prefs.GuideMode
 import com.pagelence.core.prefs.LineSpacing
 import com.pagelence.core.prefs.PageMargin
+import com.pagelence.core.prefs.ParagraphSpacing
 import com.pagelence.core.prefs.ReaderLayout
 import com.pagelence.core.prefs.ReadingFont
+import com.pagelence.core.prefs.TapTurnZone
 import com.pagelence.core.progress.ReaderPhase
 import com.pagelence.uim3.Strings
 import com.pagelence.uim3.components.GrammarCard
@@ -70,6 +72,7 @@ import com.pagelence.uim3.model.ReaderUiState
 import com.pagelence.uim3.model.SentenceMarkUi
 import com.pagelence.presentation.reader.ReaderFlow
 import com.pagelence.presentation.reader.ReaderPage
+import com.pagelence.presentation.reader.ReaderTapRules
 import com.pagelence.uim3.model.SentenceUi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -90,7 +93,10 @@ fun ReaderScreen(
     onFontSize: (FontSize) -> Unit,
     onPageMargin: (PageMargin) -> Unit,
     onLineSpacing: (LineSpacing) -> Unit,
+    onParagraphSpacing: (ParagraphSpacing) -> Unit,
     onReadingFont: (ReadingFont) -> Unit,
+    onTapTurnZone: (TapTurnZone) -> Unit,
+    onLeftHanded: (Boolean) -> Unit,
     onReaderLayout: (ReaderLayout) -> Unit,
     onDefinitionMode: (DefinitionMode) -> Unit,
     onGuideMode: (GuideMode) -> Unit,
@@ -234,11 +240,9 @@ fun ReaderScreen(
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val density = LocalDensity.current
                     // The text column is min(screen, 760dp) minus the reader's
-                    // chosen page margins (T158); page-turn zones shrink with the
-                    // margin so they never cover a word.
+                    // chosen page margins (T158).
                     val pagePadding = state.preference.pageMargin.horizontalPadding()
                     val textWidth = minOf(maxWidth, 760.dp) - pagePadding * 2
-                    val pageTurnZone = minOf(pagePadding, PageTurnZoneWidth)
                     val contentWidthPx = with(density) { textWidth.roundToPx().coerceAtLeast(1) }
                     val pageHeightPx = with(density) { (maxHeight - 4.dp).roundToPx().coerceAtLeast(1) }
                     val textPages = if (paged) {
@@ -311,6 +315,37 @@ fun ReaderScreen(
                         fun goTo(page: Int) {
                             scope.launch {
                                 pagerState.animateScrollToPage(page.coerceIn(0, pages.lastIndex))
+                            }
+                        }
+
+                        // T183: a blank tap on a text page routes into the
+                        // left/right bands; the middle still opens the menu.
+                        val pageWidthDp = maxWidth.value
+                        fun routeBlankTap(pageX: Float) {
+                            val xDp = with(density) { pageX.toDp().value }
+                            when (
+                                ReaderTapRules.zoneFor(
+                                    xDp = xDp,
+                                    pageWidthDp = pageWidthDp,
+                                    preset = state.preference.tapTurnZone,
+                                    leftHanded = state.preference.leftHanded,
+                                )
+                            ) {
+                                ReaderTapRules.Zone.PREVIOUS ->
+                                    if (pagerState.currentPage > 0) {
+                                        goTo(pagerState.currentPage - 1)
+                                    } else {
+                                        dockVisible = true
+                                    }
+
+                                ReaderTapRules.Zone.NEXT ->
+                                    if (pagerState.currentPage < pages.lastIndex) {
+                                        goTo(pagerState.currentPage + 1)
+                                    } else {
+                                        dockVisible = true
+                                    }
+
+                                ReaderTapRules.Zone.MENU -> dockVisible = true
                             }
                         }
 
@@ -547,8 +582,9 @@ fun ReaderScreen(
                             wasSubmitted = state.quizSubmitted
                         }
 
-                        // A tap that no word, icon or button consumed lands here and
-                        // opens the bottom menu; the scrim closes it again.
+                        // A tap that no word, icon or button consumed lands here:
+                        // text pages route it into the bands (T183), other pages
+                        // open the bottom menu.
                         Box(Modifier.fillMaxSize()) {
                             HorizontalPager(
                                 state = pagerState,
@@ -561,7 +597,14 @@ fun ReaderScreen(
                                 Box(
                                     Modifier
                                         .fillMaxSize()
-                                        .readerBlankTap { dockVisible = true },
+                                        .readerBlankTap { offset ->
+                                            val page = pages.getOrNull(pagerState.currentPage)
+                                            if (page is ReaderPage.Text) {
+                                                routeBlankTap(offset.x)
+                                            } else {
+                                                dockVisible = true
+                                            }
+                                        },
                                 ) {
                                 when (val page = pages[index]) {
                                     ReaderPage.PreviousUnit -> UnitBridgePage(
@@ -615,7 +658,7 @@ fun ReaderScreen(
                                                 sentence.text,
                                             )
                                         },
-                                        onBlankTap = { dockVisible = true },
+                                        onBlankTapAt = { pageX -> routeBlankTap(pageX) },
                                     )
 
                                     ReaderPage.TextScroll -> key(textSession) {
@@ -688,7 +731,7 @@ fun ReaderScreen(
                                     ReaderPage.Grammar -> Column(
                                         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                                             .padding(horizontal = 20.dp, vertical = 10.dp)
-                                            .readerBlankTap { dockVisible = true },
+                                            .readerBlankTap { _ -> dockVisible = true },
                                     ) {
                                         state.grammar?.let {
                                             GrammarCard(strings, it, onOpenPoint = onOpenGrammarPoint)
@@ -706,18 +749,29 @@ fun ReaderScreen(
                                 }
                             }
 
-                            if (paged) {
-                                val currentPage = pages.getOrNull(pagerState.currentPage)
+                            // T183: text pages route blank taps through the
+                            // bands themselves, so the overlay bands stay only
+                            // on guide/quiz/grammar pages. They fill the whole
+                            // page margin now instead of the outer 22dp, which
+                            // used to leave a dead strip at the screen edge.
+                            val onTextPage = pages.getOrNull(pagerState.currentPage) is ReaderPage.Text
+                            if (paged && !onTextPage && state.preference.tapTurnZone != TapTurnZone.OFF) {
                                 if (pagerState.currentPage > 0) {
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.CenterStart)
                                             .fillMaxHeight()
-                                            .width(pageTurnZone)
+                                            .width(pagePadding)
                                             .semantics { contentDescription = strings.previousPage }
                                             .clickable(
                                                 onClickLabel = strings.previousPage,
-                                                onClick = { goTo(pagerState.currentPage - 1) },
+                                                // T183: the left band follows 左手持机 too.
+                                                onClick = {
+                                                    goTo(
+                                                        pagerState.currentPage +
+                                                            if (state.preference.leftHanded) 1 else -1,
+                                                    )
+                                                },
                                             ),
                                     )
                                 }
@@ -726,11 +780,16 @@ fun ReaderScreen(
                                         modifier = Modifier
                                             .align(Alignment.CenterEnd)
                                             .fillMaxHeight()
-                                            .width(pageTurnZone)
+                                            .width(pagePadding)
                                             .semantics { contentDescription = strings.nextPage }
                                             .clickable(
                                                 onClickLabel = strings.nextPage,
-                                                onClick = { goTo(pagerState.currentPage + 1) },
+                                                onClick = {
+                                                    goTo(
+                                                        pagerState.currentPage +
+                                                            if (state.preference.leftHanded) -1 else 1,
+                                                    )
+                                                },
                                             ),
                                     )
                                 }
@@ -773,7 +832,10 @@ fun ReaderScreen(
                     onFontSize = onFontSize,
                     onPageMargin = onPageMargin,
                     onLineSpacing = onLineSpacing,
+                    onParagraphSpacing = onParagraphSpacing,
                     onReadingFont = onReadingFont,
+                    onTapTurnZone = onTapTurnZone,
+                    onLeftHanded = onLeftHanded,
                     onReaderLayout = onReaderLayout,
                     onDefinitionMode = onDefinitionMode,
                     onGuideMode = onGuideMode,

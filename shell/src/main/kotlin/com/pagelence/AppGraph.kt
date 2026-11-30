@@ -214,6 +214,14 @@ class AppGraph(context: Context, val config: ShellConfig = ShellConfig("0.0.0", 
             extra = FileContentSource(downloads.dir),
             fullDictionary = fullDictionary,
             lexicon = { lexiconIndex },
+            // A corrupt downloaded index is derived data: rebuild it from the
+            // installed directories instead of taking the built-in shelf down.
+            repairExtraManifest = {
+                runCatching {
+                    downloads.rebuildManifest()
+                    true
+                }.getOrDefault(false)
+            },
         )
     }
 

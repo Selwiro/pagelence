@@ -58,6 +58,11 @@ interface SyncCopy {
     val overwriteTitle: String
     val overwriteBody: String
     val overwriteDone: String
+    val restoreImport: String
+    val restoreImportTitle: String
+    val restoreImportBody: String
+    val restoreImportDone: String
+    val restoreImportFailed: String
     val statusIdle: String
     val statusConfigured: String
     val statusOk: String
@@ -149,7 +154,12 @@ object ZhSyncCopy : SyncCopy {
     override val importMerge = "合并导入"
     override val importOverwrite = "覆盖导入"
     override val overwriteTitle = "覆盖本机进度？"
-    override val overwriteBody = "将用文件内容整份替换当前进度，覆盖前会先备份为 state.json.bak。本机设备 ID 保持不变。"
+    override val overwriteBody = "将用文件内容整份替换当前进度，覆盖前会先备份为 state.json.import.bak，可在「同步与备份」里恢复。本机设备 ID 保持不变。"
+    override val restoreImport = "恢复导入前备份"
+    override val restoreImportTitle = "恢复导入前的进度？"
+    override val restoreImportBody = "会用覆盖导入前的进度（含页面位置）替换当前进度，当前进度不会另存。"
+    override val restoreImportDone = "已恢复导入前的进度"
+    override val restoreImportFailed = "没有可用的导入前备份，或备份无法读取"
     override val overwriteDone = "已覆盖导入"
     override val statusIdle = "尚未配置同步"
     override val statusConfigured = "已配置，尚未同步"
@@ -233,7 +243,12 @@ object EnSyncCopy : SyncCopy {
     override val importMerge = "Merge"
     override val importOverwrite = "Replace"
     override val overwriteTitle = "Replace local progress?"
-    override val overwriteBody = "The file replaces the whole current document. A state.json.bak copy is written first; the local device ID is kept."
+    override val overwriteBody = "The file replaces the whole current document. A state.json.import.bak copy is written first and can be restored from Sync & backup; the local device ID is kept."
+    override val restoreImport = "Restore pre-import backup"
+    override val restoreImportTitle = "Restore the pre-import progress?"
+    override val restoreImportBody = "The progress from before the overwrite import (including the page position) replaces the current one. The current progress is not kept."
+    override val restoreImportDone = "Pre-import progress restored"
+    override val restoreImportFailed = "No readable pre-import backup is available"
     override val overwriteDone = "Replaced from file"
     override val statusIdle = "Sync is not set up"
     override val statusConfigured = "Configured; not synced yet"

@@ -61,6 +61,22 @@ class FullDictInstallerTest {
     }
 
     @Test
+    fun `a rejected resume offset restarts from zero instead of retrying forever`() {
+        val dir = tempDir()
+        val manifest = manifestOf(dir, body)
+        Files.write(dir.resolve("full-dict.sqlite.part"), body.copyOf(10_000))
+        writePartMeta(dir, manifest, 10_000)
+        // The server no longer has a satisfiable range for the kept offset.
+        val transport = FakeTransport(body, rejectedOffset = 10_000)
+        val installer = FullDictInstaller(dir, transport)
+
+        assertEquals(DictInstallResult.Installed, installer.install(manifest, URL))
+
+        assertEquals(listOf(10_000L, 0L), transport.offsets)
+        assertContentEquals(body, Files.readAllBytes(installer.databaseFile))
+    }
+
+    @Test
     fun `a checksum mismatch is refused and leaves no table`() {
         val dir = tempDir()
         val manifest = manifestOf(dir, body).copy(sha256 = "b".repeat(64))
@@ -161,12 +177,23 @@ class FullDictInstallerTest {
     private class FakeTransport(
         private val body: ByteArray,
         private val rangeSupport: Boolean = true,
+        /** Answer 416 for this exact offset, like a server whose file changed. */
+        private val rejectedOffset: Long? = null,
     ) : DictTransport {
         var lastOffset: Long = -1
             private set
+        val offsets = mutableListOf<Long>()
 
         override fun open(url: String, offset: Long): DictStream {
             lastOffset = offset
+            offsets += offset
+            if (offset == rejectedOffset) {
+                return object : DictStream {
+                    override val code: Int = 416
+                    override fun read(buffer: ByteArray): Int = -1
+                    override fun close() = Unit
+                }
+            }
             val start = if (rangeSupport) offset.toInt() else 0
             val slice = body.copyOfRange(start, body.size)
             return object : DictStream {

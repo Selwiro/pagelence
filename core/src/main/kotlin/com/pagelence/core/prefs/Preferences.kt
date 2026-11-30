@@ -84,11 +84,32 @@ enum class LineSpacing {
     @SerialName("relaxed") RELAXED,
 }
 
+/** Vertical gap between paragraphs (T184); the gap is the only separator, as paragraphs have no indent. */
+@Serializable
+enum class ParagraphSpacing {
+    @SerialName("compact") COMPACT,
+    @SerialName("normal") NORMAL,
+    @SerialName("relaxed") RELAXED,
+}
+
 /** Horizontal page margin of the reading column. */
 @Serializable
 enum class PageMargin {
     @SerialName("narrow") NARROW,
     @SerialName("normal") NORMAL,
+    @SerialName("wide") WIDE,
+}
+
+/**
+ * Width of the blank-area page-turn zones (T183). The percentages live in
+ * `ReaderTapRules`; this enum only names the presets the reader can pick.
+ * `OFF` leaves swipe and key paging as the only ways to turn a page.
+ */
+@Serializable
+enum class TapTurnZone {
+    @SerialName("off") OFF,
+    @SerialName("narrow") NARROW,
+    @SerialName("standard") STANDARD,
     @SerialName("wide") WIDE,
 }
 
@@ -118,8 +139,17 @@ data class Preferences(
     val readingFont: ReadingFont = ReadingFont.SANS,
     /** Line height as a multiple of the body size (T158). */
     val lineSpacing: LineSpacing = LineSpacing.NORMAL,
+    /** Vertical gap between paragraphs (T184); paging measures the same gap. */
+    val paragraphSpacing: ParagraphSpacing = ParagraphSpacing.NORMAL,
     /** Horizontal margin of the reading column (T158). */
     val pageMargin: PageMargin = PageMargin.NORMAL,
+    /**
+     * Page-turn zone preset (T183). Default standard: the left 20% / right 25%
+     * of blank space turns pages, the middle 55% opens the bottom menu.
+     */
+    val tapTurnZone: TapTurnZone = TapTurnZone.STANDARD,
+    /** Swap the two blank zones for one-handed reading with the left hand (T183). */
+    val leftHanded: Boolean = false,
     /**
      * Show every book translation under its sentence (T159). Off keeps the
      * per-sentence translate icon as the only way to reveal one.
@@ -212,12 +242,26 @@ data class Preferences(
                     "normal" -> LineSpacing.NORMAL
                     else -> LineSpacing.NORMAL
                 },
+                paragraphSpacing = when (raw.text("paragraphSpacing")) {
+                    "compact" -> ParagraphSpacing.COMPACT
+                    "relaxed" -> ParagraphSpacing.RELAXED
+                    "normal" -> ParagraphSpacing.NORMAL
+                    else -> ParagraphSpacing.NORMAL
+                },
                 pageMargin = when (raw.text("pageMargin")) {
                     "narrow" -> PageMargin.NARROW
                     "wide" -> PageMargin.WIDE
                     "normal" -> PageMargin.NORMAL
                     else -> PageMargin.NORMAL
                 },
+                tapTurnZone = when (raw.text("tapTurnZone")) {
+                    "off" -> TapTurnZone.OFF
+                    "narrow" -> TapTurnZone.NARROW
+                    "wide" -> TapTurnZone.WIDE
+                    "standard" -> TapTurnZone.STANDARD
+                    else -> TapTurnZone.STANDARD
+                },
+                leftHanded = raw.boolean("leftHanded") ?: false,
                 showAllTranslations = raw.boolean("showAllTranslations") ?: false,
                 annotateHints = raw.boolean("annotateHints") ?: true,
                 handledOffers = raw.stringList("handledOffers"),

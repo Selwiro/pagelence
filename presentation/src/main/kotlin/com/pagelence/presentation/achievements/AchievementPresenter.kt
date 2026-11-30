@@ -84,7 +84,9 @@ class AchievementPresenter(
             val read = saved.readUnitIds.count { it in outline.unitIds }
             if (outline.units.isEmpty() || read != outline.units.size) return@mapNotNull null
             summary.id to FinishedBookFact(
-                finishedOn = parseInstantDate(saved.finishedAt),
+                // Complete but unstamped (an older build): use the last activity,
+                // the same fallback the ending page applies.
+                finishedOn = parseInstantDate(saved.finishedAt ?: saved.lastReadAt),
                 level = summary.level,
                 units = outline.units.size,
             )

@@ -405,12 +405,39 @@ class ReadingStateStoreTest {
     }
 
     @Test
+    fun `clearing lookup history keeps a timestamp so a merge cannot bring it back`() {
+        val file = Files.createTempDirectory("pagelence-lookup-clear").resolve("state.json").toFile()
+        val store = tempStore(file)
+        val repository = StateLookupHistoryRepository(store, now = { "2026-11-22T10:00:00Z" })
+        repository.record(lookup(at = "2026-11-22T08:00:00Z"))
+        repository.clear()
+
+        assertEquals("2026-11-22T10:00:00Z", store.state().lookupHistoryClearedAt)
+        val reopened = tempStore(file).state()
+        assertTrue(reopened.lookupHistory.isEmpty())
+        assertEquals("2026-11-22T10:00:00Z", reopened.lookupHistoryClearedAt)
+    }
+
+    @Test
+    fun `preferences updates merge field by field instead of overwriting a stale copy`() {
+        val file = Files.createTempDirectory("pagelence-prefs").resolve("state.json").toFile()
+        val store = tempStore(file)
+        val repository = StatePreferencesRepository(store)
+        repository.update { it.copy(fontSize = com.pagelence.core.prefs.FontSize.LARGE) }
+        repository.update { it.copy(lineSpacing = com.pagelence.core.prefs.LineSpacing.RELAXED) }
+
+        val saved = tempStore(file).state().preferences
+        assertEquals(com.pagelence.core.prefs.FontSize.LARGE, saved.fontSize)
+        assertEquals(com.pagelence.core.prefs.LineSpacing.RELAXED, saved.lineSpacing)
+    }
+
+    @Test
     fun `backupNow captures the document before a destructive overwrite`() {
         val dir = Files.createTempDirectory("pagelence-state")
         val file = dir.resolve("state.json").toFile()
         val store = tempStore(file)
         StateWordCardRepository(store).add(card())
-        val backup = dir.resolve("state.json.bak").toFile()
+        val backup = dir.resolve("state.json.import.bak").toFile()
         backup.delete()
 
         assertTrue(store.backupNow())
@@ -421,6 +448,65 @@ class ReadingStateStoreTest {
         store.replace(store.state().copy(wordCards = emptyList()))
         assertTrue(store.state().wordCards.isEmpty())
         assertTrue(backup.isFile, "the pre-overwrite copy must survive the replace")
+    }
+
+    @Test
+    fun `an overwrite import does not resurrect a book deleted by the import`() {
+        val dir = Files.createTempDirectory("pagelence-import")
+        val file = dir.resolve("state.json").toFile()
+        val store = tempStore(file)
+        StateProgressRepository(store).save(BookProgress(bookId = "kept", paragraphId = "p1"))
+        StateProgressRepository(store).save(BookProgress(bookId = "gone", paragraphId = "p2"))
+
+        // An overwrite import replaces the document with one that no longer has
+        // the second book; the raw copy of the old file must not bring it back.
+        store.replace(store.state().copy(books = mapOf("kept" to store.state().books.getValue("kept"))))
+
+        assertTrue(store.state().books.containsKey("kept"))
+        assertFalse(store.state().books.containsKey("gone"))
+
+        val reopened = tempStore(file)
+        assertTrue(reopened.state().books.containsKey("kept"))
+        assertFalse(reopened.state().books.containsKey("gone"), "the deleted book must stay deleted")
+        assertFalse(file.readText().contains("\"gone\""))
+    }
+
+    @Test
+    fun `the import backup is separate from the startup backup and can be restored`() {
+        val dir = Files.createTempDirectory("pagelence-import-backup")
+        val file = dir.resolve("state.json").toFile()
+        val store = tempStore(file)
+        StateProgressRepository(store).save(
+            BookProgress(bookId = "before", paragraphId = "p1", readUnitIds = listOf("u1")),
+        )
+        // A page turn that has not been folded into state.json yet.
+        store.saveReaderPoint("before", "p2", ReaderPosition(unitId = "u1", textPage = 3))
+        assertTrue(store.backupNow())
+
+        store.replace(
+            com.pagelence.core.progress.ReadingState(
+                deviceId = "device-test",
+                updatedAt = "2026-11-30T00:00:00Z",
+                books = mapOf("after" to BookProgress(bookId = "after", paragraphId = "x")),
+            ),
+        )
+        // A successful launch refreshes the startup backup, not the import one.
+        tempStore(file)
+
+        val importBackup = dir.resolve("state.json.import.bak").toFile()
+        assertTrue(importBackup.isFile)
+        assertEquals(
+            "before",
+            requireNotNull(ReadingStateCodec.decode(importBackup.readText())).state.books.keys.single(),
+        )
+
+        val recovered = tempStore(file)
+        assertTrue(recovered.hasImportBackup())
+        assertTrue(recovered.restoreImportBackup())
+        assertEquals("before", recovered.state().books.keys.single())
+        // The journal was part of the snapshot: the last page turn comes back too.
+        assertEquals("p2", recovered.state().progress("before").paragraphId)
+        assertEquals(3, recovered.state().progress("before").reader?.textPage)
     }
 }
 
@@ -451,6 +537,40 @@ class ReadingStateStoreJournalTest {
     }
 
     @Test
+    fun `a first page turn on a new book survives a restart`() {
+        val dir = Files.createTempDirectory("pagelence-journal-new")
+        val file = dir.resolve("state.json").toFile()
+        // No full save yet: the journal is the only record of the new book.
+        val store = tempStore(file)
+        val position = ReaderPosition(unitId = "chapter-01-u01", textPage = 1)
+        store.saveReaderPoint("doctor-dolittle-1920", "chapter-01-p002", position)
+
+        val reopened = tempStore(file).state().progress("doctor-dolittle-1920")
+        assertEquals("chapter-01-p002", reopened.paragraphId)
+        assertEquals(position, reopened.reader)
+        assertEquals("2026-11-19T01:00:00Z", reopened.lastReadAt, "the journal time becomes lastReadAt")
+    }
+
+    @Test
+    fun `a page turn refreshes lastReadAt with the position time`() {
+        val dir = Files.createTempDirectory("pagelence-journal-time")
+        val file = dir.resolve("state.json").toFile()
+        var clock = "2026-11-19T01:00:00Z"
+        val store = ReadingStateStore(file, now = { clock }, newDeviceId = { "device-test" })
+        StateProgressRepository(store).save(BookProgress(bookId = "b", paragraphId = "p1"))
+        assertEquals("2026-11-19T01:00:00Z", store.state().progress("b").lastReadAt)
+
+        clock = "2026-11-19T02:00:00Z"
+        store.saveReaderPoint("b", "p2", ReaderPosition(unitId = "u1", textPage = 1))
+
+        assertEquals("2026-11-19T02:00:00Z", store.state().progress("b").lastReadAt)
+        assertEquals(
+            "2026-11-19T02:00:00Z",
+            tempStore(file).state().progress("b").lastReadAt,
+        )
+    }
+
+    @Test
     fun `a full write folds the journal in and removes it`() {
         val dir = Files.createTempDirectory("pagelence-journal")
         val file = dir.resolve("state.json").toFile()
@@ -462,6 +582,27 @@ class ReadingStateStoreJournalTest {
 
         assertFalse(dir.resolve("reader-position.json").toFile().exists(), "the document now has the position")
         assertTrue(file.readText().contains("\"p2\""), "the folded position is in state.json")
+    }
+
+    @Test
+    fun `a journal older than the document does not move the position back`() {
+        val dir = Files.createTempDirectory("pagelence-journal-stale")
+        val file = dir.resolve("state.json").toFile()
+        var clock = "2026-11-19T01:00:00Z"
+        val store = ReadingStateStore(file, now = { clock }, newDeviceId = { "device-test" })
+        StateProgressRepository(store).save(BookProgress(bookId = "b", paragraphId = "p1"))
+        clock = "2026-11-19T02:00:00Z"
+        store.saveReaderPoint("b", "p2", ReaderPosition(unitId = "u1", textPage = 1))
+        // A full write (import, sync write-back, settings change) folds the
+        // journal in and removes it; recreate a stale one for the test.
+        store.update { it.copy(wordCards = emptyList()) }
+        dir.resolve("reader-position.json").toFile().writeText(
+            """{"bookId":"b","paragraphId":"old","position":{"unitId":"u1","textPage":0},"savedAt":"2026-11-19T00:30:00Z"}""",
+        )
+
+        val reopened = tempStore(file).state().progress("b")
+        assertEquals("p2", reopened.paragraphId, "a stale journal must not win over the document")
+        assertEquals(1, reopened.reader?.textPage)
     }
 
     @Test

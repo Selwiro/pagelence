@@ -79,7 +79,7 @@ class ContentSourceTest {
     @Test
     fun `catalog reads store json through the source`() {
         val source = InMemoryContentSource(
-            mapOf("store.json" to """{"books":[{"id":"alice-1866","order":1}]}"""),
+            mapOf("store.json" to """{"schemaVersion":2,"books":[{"id":"alice-1866","order":1}]}"""),
         )
 
         val catalog = FileBuiltInStoreCatalog(source)

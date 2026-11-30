@@ -112,10 +112,16 @@ class AnnotationsTest {
 
     @Test
     fun `merge keeps tombstones and resolves live copies by updatedAt`() {
+        // A live copy older than the deletion is a stale replica: keep the tombstone.
         val localDeleted = annotation(deletedAt = "2026-11-22T09:00:00Z", updatedAt = now)
-        val remoteLive = annotation(updatedAt = "2026-11-22T11:00:00Z")
-        val merged = AnnotationRules.merge(listOf(localDeleted), listOf(remoteLive))
+        val staleLive = annotation(updatedAt = "2026-11-22T08:00:00Z")
+        val merged = AnnotationRules.merge(listOf(localDeleted), listOf(staleLive))
         assertTrue(merged.single().isDeleted)
+
+        // A live copy newer than the deletion is the reader re-adding the mark.
+        val reAdded = annotation(updatedAt = "2026-11-22T11:00:00Z")
+        val restored = AnnotationRules.merge(listOf(localDeleted), listOf(reAdded))
+        assertNull(restored.single().deletedAt)
 
         val localNote = annotation(kind = AnnotationKind.NOTE, note = "旧", updatedAt = earlier)
         val remoteNote = annotation(kind = AnnotationKind.NOTE, note = "新", updatedAt = now)

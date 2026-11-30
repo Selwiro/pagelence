@@ -9,15 +9,20 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pagelence.core.prefs.FontSize
+import com.pagelence.presentation.eink.EinkLayoutRules
 import com.pagelence.core.prefs.LineSpacing
 import com.pagelence.core.prefs.PageMargin
+import com.pagelence.core.prefs.ParagraphSpacing
 import com.pagelence.core.prefs.Preferences
 
 /**
@@ -136,23 +141,55 @@ fun einkReadingStyle(
     )
 }
 
-/** 正文左右留白：与普通版的三档一致，默认 22dp。 */
+/**
+ * 页面左右留白：标题、列表行、设置行统一用这一个值，正文另有自己的三档。
+ *
+ * 10 英寸墨屏（约 906dp 宽）上 16dp 会贴边，24dp 经下面的界面缩放后约
+ * 48px，和纸屏牌组一类阅读应用的页边距接近。
+ */
+val InkPagePadding: Dp = 24.dp
+
+/** 正文左右留白：三档，默认 48dp（旧版 22dp 在 10 英寸屏上贴边）。 */
 fun einkPageMargin(preference: Preferences): Dp = einkPageMargin(preference.pageMargin)
 
-/** 三档左右留白；默认 22dp 与旧版一致。 */
+/** 三档左右留白；按 10 英寸屏重新取值，窄档也比旧默认宽。 */
 fun einkPageMargin(margin: PageMargin): Dp = when (margin) {
-    PageMargin.NARROW -> 14.dp
-    PageMargin.NORMAL -> 22.dp
-    PageMargin.WIDE -> 32.dp
+    PageMargin.NARROW -> 32.dp
+    PageMargin.NORMAL -> 48.dp
+    PageMargin.WIDE -> 64.dp
 }
+
+/**
+ * 段间距（T184）。墨屏字大、行距宽，档位比普通版再大一点；分页测量与渲染
+ * 共用这个函数，换档后页数才与画面一致。
+ */
+fun einkParagraphSpacing(preference: Preferences): Dp = when (preference.paragraphSpacing) {
+    ParagraphSpacing.COMPACT -> 20.dp
+    ParagraphSpacing.NORMAL -> 28.dp
+    ParagraphSpacing.RELAXED -> 40.dp
+}
+
+/**
+ * 墨水屏界面缩放。
+ *
+ * 墨屏设备从 5 英寸到 10 英寸都用同一套 dp，固定字号在 10 英寸上会显得又小
+ * 又贴边。这里按窗口宽度给一个整体缩放（5–6 英寸为 1.0，10 英寸约 1.5），
+ * 用 `Density` 统一放大字号、行高、留白与点击区，而不是逐个改 sp/dp：布局宽度
+ * 相应变窄，文字与控件相对屏幕自然变大。上限 1.5，避免小屏被误放大。
+ */
+@Composable
+fun inkUiScale(): Float = EinkLayoutRules.uiScale(LocalConfiguration.current.screenWidthDp)
 
 /** 主题只做取值与白底；不做转场、不做动画。 */
 @Composable
 fun InkTheme(content: @Composable () -> Unit) {
     val colors = InkColors.Light
+    val base = LocalDensity.current
+    val scale = inkUiScale()
     CompositionLocalProvider(
         LocalInkColors provides colors,
         LocalInkTypography provides InkTypography.Default,
+        LocalDensity provides Density(base.density * scale, base.fontScale),
     ) {
         Box(Modifier.fillMaxSize().background(colors.paper)) { content() }
     }

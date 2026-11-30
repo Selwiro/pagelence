@@ -132,6 +132,7 @@ class LibraryPresenter(
             outline.edition?.let(::add)
             add(strings.unitCountText(outline.units.size))
         }.joinToString(" · ")
+        val finished = outline.units.isNotEmpty() && read == outline.units.size
         return BookUi(
             id = summary.id,
             title = titleFor(title),
@@ -142,8 +143,10 @@ class LibraryPresenter(
             unitCount = outline.units.size,
             readUnits = read,
             readingUnitTitle = readingUnit?.title?.let { titleFor(it) },
-            finished = outline.units.isNotEmpty() && read == outline.units.size,
-            finishedOn = formatDate(saved.finishedAt),
+            finished = finished,
+            // A complete book without a stamp falls back to its last activity,
+            // matching the shelf sort and the healed `ProgressSemantics.restore`.
+            finishedOn = formatDate(if (finished) saved.finishedAt ?: saved.lastReadAt else saved.finishedAt),
             coverPath = content.coverPath(summary.id),
         )
     }

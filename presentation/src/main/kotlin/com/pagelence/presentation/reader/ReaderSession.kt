@@ -51,9 +51,16 @@ class ReaderSession(
     /**
      * Persist [point] inside [index].
      *
+     * The product rule lives here, in one place: a unit counts as read only when
+     * the reader explicitly completes it — leaving its grammar page, tapping
+     * "继续下一段 / 读完全书", or "今天读到这里". Merely browsing to the grammar
+     * page records the resume point and nothing else, so jumping there from the
+     * progress bar cannot finish a unit (or the book) early.
+     *
      * [completedAt] is the completion timestamp for "this save finished the
-     * unit", or null for a passive save (page turn / phase switch) that must not
-     * stamp a finish. Returns whether the unit/book just finished.
+     * unit", or null for a passive save (page turn / phase switch). When that
+     * save makes the book complete, the finish date is stamped here exactly
+     * once, even if the unit was already marked read by an older build.
      */
     fun save(point: ResumePoint, index: ContentIndex, completedAt: String? = null): SaveOutcome {
         val stored = progress.progress(point.bookId)
@@ -75,12 +82,20 @@ class ReaderSession(
         )
 
         val wasRead = point.unitId in current.readUnitIds
-        if (grammarReached && !wasRead) {
-            val next = ProgressSemantics.markUnitRead(current, index, point.unitId, completedAt)
+        val next = if (completedAt != null) {
+            ProgressSemantics.ensureCompletion(
+                ProgressSemantics.markUnitRead(current, index, point.unitId, completedAt),
+                index,
+                completedAt,
+            )
+        } else {
+            current
+        }
+        if (next != current) {
             progress.save(next.copy(reader = position))
-            profile.recordCompletedUnit(today())
+            if (!wasRead) profile.recordCompletedUnit(today())
             return SaveOutcome(
-                unitFinished = true,
+                unitFinished = !wasRead,
                 bookFinished = next.finishedAt != null && current.finishedAt == null,
                 wroteFullDocument = true,
             )
