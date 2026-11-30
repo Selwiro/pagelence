@@ -188,3 +188,11 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; 
 .mode span { font-size: 13px; color: var(--ink-soft); line-height: 1.5; }
 .mode strong { display: block; color: var(--ink); font-size: 14px; margin-bottom: 2px; }
 .api-card { background: #fbfaf6; }
+
+/* Review forms: one row per hint / quiz item, stacked labels on narrow screens. */
+.form-rows { display: grid; gap: 10px; margin: 8px 0 12px; }
+.form-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;
+  border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px; }
+.form-row > label { flex: 1 1 130px; margin: 0; }
+.form-row.form-block { display: grid; gap: 8px; }
+.form-row.form-block > label { width: 100%; }

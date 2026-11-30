@@ -1,5 +1,8 @@
 # 示例
 
+- `sample-harbour.txt`：两章的虚构英文短文，用来跑通 `init` / `next --mode readable`；
+- `golden-unit.json`：一个合格的单元草稿，用来说明字段与风格。
+
 `golden-unit.json` 是一个合格的单元草稿，用来说明：
 
 - 句译按 `i` 与原文一一对应，不合并、不拆分；

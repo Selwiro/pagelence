@@ -14,9 +14,11 @@ from pathlib import Path
 
 from . import __version__
 from .builder import build_book, build_manifest, gap_report, validate_book
+from .contract import inspect_bytes
 from .draft import apply_drafts, load_grammar
 from .levels import UNIT_TARGET_WORDS, target_words
-from .packager import pack as pack_package
+from .licenses import CREATOR_TYPES, creator_license, source_license
+from .packager import package_entries, pack as pack_package, write_zip
 from .paths import CEFR_LEVELS, data_file, sha256_of
 from .creator import create_project
 from .project import CATEGORIES, Project, today
@@ -24,7 +26,7 @@ from .refs import Dictionary
 from .structure import preview, split_ranges
 from .worksheet import make_worksheet
 
-LICENSE_TYPES = ("public-domain", "permission", "original", "personal-use")
+LICENSE_TYPES = ("public-domain", "permission", "original", "personal-use", "custom")
 STATUS_ORDER = {"readable": 0, "skeleton": 0, "sample": 1, "complete": 2}
 
 
@@ -55,28 +57,19 @@ def _read_source(args) -> str:
 
 
 def _license_from_args(args) -> dict:
-    kind = args.license_type
-    source = {"type": kind}
-    if kind == "public-domain":
-        regions = [region.strip().upper() for region in (args.public_domain or "").split(",") if region.strip()]
-        if not regions:
-            raise SystemExit("--public-domain CN,US is required for public-domain text")
-        source["publicDomain"] = regions
-    if kind in ("permission", "personal-use"):
-        note = (args.license_note or "").strip()
-        if not note:
-            raise SystemExit(f"--license-note is required for {kind}")
-        source["note"] = note
-    elif args.license_note:
-        source["note"] = args.license_note.strip()
-    if args.source_url:
-        source["url"] = args.source_url
-    creator = {
-        "type": "CC-BY-SA-4.0",
-        "name": "Creative Commons Attribution-ShareAlike 4.0",
-        "url": "https://creativecommons.org/licenses/by-sa/4.0/",
-        "scope": "句译、导读、测验、提示、语法解析、长难句解析与版面",
-    }
+    source = source_license(
+        args.license_type,
+        regions=args.public_domain or "",
+        note=args.license_note or "",
+        url=args.source_url or "",
+        custom_name=getattr(args, "source_custom_name", "") or "",
+    )
+    creator = creator_license(
+        args.creator_license,
+        name=args.creator_name or "",
+        url=args.creator_url or "",
+        text=args.creator_text or "",
+    )
     return {"source": source, "creator": creator}
 
 
@@ -126,7 +119,10 @@ def cmd_init(args) -> int:
         chapters=chapters,
         input_sha256=input_sha,
         content_mode=args.content_mode,
+        content_date=getattr(args, "content_date", None),
+        level_note=getattr(args, "level_note", "") or "",
         force=args.force,
+        source_format="epub" if source_path and source_path.suffix.lower() == ".epub" else "text",
     )
     result["next"] = "bookgen next"
     _print(result, args.json)
@@ -134,15 +130,28 @@ def cmd_init(args) -> int:
 
 
 def cmd_split(args) -> int:
+    from datetime import datetime
+
     project = _project(args)
     meta = project.load_meta()
     chapters = project.load_chapters()
     target = target_words(meta["level"], meta.get("unitTargetWords"))
+    backup = None
+    if meta.get("unitRanges") and project.overlays():
+        # Re-freezing the structure moves unit ids; the old translations belong
+        # to the old ranges, so archive them instead of letting them point at
+        # different paragraphs.
+        backup = project.backup_previous(datetime.now().strftime("%Y%m%d-%H%M%S"))
     ranges, flat = split_ranges(chapters, target)
     meta["unitRanges"] = ranges
     meta["wordCount"] = max(1, sum(item["words"] for item in flat))
     project.save_meta(meta)
-    _print({"ok": True, "unitRanges": ranges, "preview": preview(flat, target)}, args.json)
+    _print({
+        "ok": True,
+        "unitRanges": ranges,
+        "preview": preview(flat, target),
+        **({"backup": str(backup)} if backup else {}),
+    }, args.json)
     return 0
 
 
@@ -157,10 +166,21 @@ def _build(project: Project, grammar):
     return book, manifest, errors, warnings
 
 
+def contract_report(project: Project, book: dict, manifest: dict) -> dict:
+    """Run the same final-ZIP check `pack` will run, without writing a file."""
+    meta = project.load_meta()
+    entries = package_entries(meta, project.book_path.read_bytes(), manifest)
+    return inspect_bytes(write_zip(entries), str(project.root))
+
+
 def cmd_build(args) -> int:
     project = _project(args)
     grammar = _grammar()
     book, manifest, errors, warnings = _build(project, grammar)
+    contract = None
+    if book and manifest and not errors:
+        contract = contract_report(project, book, manifest)
+        errors = list(errors) + list(contract["errors"])
     result = {
         "ok": not errors,
         "book": str(project.book_path),
@@ -170,6 +190,8 @@ def cmd_build(args) -> int:
         "wordCount": manifest["wordCount"],
         "errors": errors,
         "warnings": warnings,
+        "format": contract["format"] if contract else None,
+        "issues": contract["issues"] if contract else [],
     }
     _print(result, args.json)
     return 0 if not errors else 1
@@ -204,6 +226,7 @@ def cmd_status(args) -> int:
         "bookId": meta["id"],
         "level": meta["level"],
         "contentStatus": meta.get("contentStatus"),
+        "contentMode": meta.get("contentMode") or "complete",
         "wordCount": meta.get("wordCount"),
         "unitTargetWords": meta.get("unitTargetWords"),
         "hasRanges": bool(meta.get("unitRanges")),
@@ -246,7 +269,7 @@ def cmd_apply(args) -> int:
     if not drafts:
         _print({"ok": False, "applied": [], "errors": [{"code": "NO_DRAFTS", "message": "drafts/ has no JSON files"}]}, True)
         return 1
-    result = apply_drafts(project, drafts, grammar)
+    result = apply_drafts(project, drafts, grammar, mode=args.mode)
     report = gap_report(project, grammar)
     result["ok"] = not result["errors"]
     result["completeUnits"] = report["completeUnits"]
@@ -330,6 +353,8 @@ def cmd_next(args) -> int:
             "sha256": package["sha256"],
             "sizeBytes": package["sizeBytes"],
             "contentStatus": manifest["contentStatus"],
+            "contentMode": meta.get("contentMode") or "complete",
+            "packageKind": "readable" if mode == "readable" else "complete",
             "wordCount": manifest["wordCount"],
             "units": progress["totalUnits"],
             "complete": f"{progress['completeUnits']}/{progress['totalUnits']}",
@@ -416,6 +441,8 @@ def cmd_lint(args) -> int:
 def cmd_share(args) -> int:
     from .share import share
 
+    if not args.url_base and not args.local:
+        raise ValueError("share 需要明确二选一：发布书源给 --url-base https://…，只导出本地包加 --local")
     project = _project(args)
     result = share(
         project,
@@ -423,6 +450,7 @@ def cmd_share(args) -> int:
         url_base=args.url_base,
         allow_permission=args.allow_permission,
         min_status=args.min_status,
+        local_only=True if args.local else None,
     )
     _print(result, True)
     return 0
@@ -437,11 +465,15 @@ def cmd_inspect_package(args) -> int:
 
 
 def cmd_repair_package(args) -> int:
-    from .packager import repair_package
+    from .packager import PackageError, repair_package
 
-    result = repair_package(args.package, args.out)
+    try:
+        result = repair_package(args.package, args.out)
+    except PackageError as error:
+        _print({"ok": False, "error": str(error), "issues": error.issues}, True)
+        return 1
     _print(result, True)
-    return 0
+    return 0 if result.get("ok") else 1
 
 
 def cmd_info(args) -> int:
@@ -525,12 +557,18 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--title-zh")
     init.add_argument("--title-en")
     init.add_argument("--author", default="Unknown")
-    init.add_argument("--creator", default="Pagelence user")
+    init.add_argument("--creator", default="Pagelence user", help="制作者署名")
+    init.add_argument("--creator-license", choices=CREATOR_TYPES, default="CC-BY-SA-4.0",
+                      help="书籍包内容许可（与 WebUI 同一套参数）")
+    init.add_argument("--creator-name", help="许可名称（自定义/保留所有权利时必填）")
+    init.add_argument("--creator-url")
+    init.add_argument("--creator-text", help="自定义许可条款")
     init.add_argument("--level", required=True, choices=sorted(CEFR_LEVELS))
     init.add_argument("--target-words", type=int)
     init.add_argument("--license-type", required=True, choices=LICENSE_TYPES)
     init.add_argument("--license-note")
     init.add_argument("--public-domain")
+    init.add_argument("--source-custom-name", help="自定义原书许可名称")
     init.add_argument("--source-url")
     init.add_argument("--source-publisher")
     init.add_argument("--source-note")
@@ -540,6 +578,8 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--content-mode", choices=("complete", "readable"), default="complete",
                       help="complete generates study content; readable only structures the text")
     init.add_argument("--force", action="store_true")
+    init.add_argument("--content-date", help="内容日期 YYYY-MM-DD（默认今天；固定后同一内容可复建同一包）")
+    init.add_argument("--level-note", help="等级依据，例如 Lexile 860L / ATOS 5.1；写进 manifest")
     init.set_defaults(func=cmd_init)
 
     split = sub.add_parser("split", help="freeze unit ranges")
@@ -561,6 +601,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     apply_cmd = sub.add_parser("apply", help="validate and merge drafts")
     project_arg(apply_cmd)
+    apply_cmd.add_argument("--mode", choices=("merge", "replace", "regenerate"), default="merge",
+                           help="merge keeps fields the draft omits; replace overwrites; regenerate archives first")
     apply_cmd.set_defaults(func=cmd_apply)
 
     build = sub.add_parser("build", help="write book.json and manifest.json")
@@ -604,6 +646,8 @@ def build_parser() -> argparse.ArgumentParser:
     share.add_argument("--url-base", default="", help="public base URL for package files")
     share.add_argument("--allow-permission", action="store_true")
     share.add_argument("--min-status", choices=("readable", "sample", "complete"), default="complete")
+    share.add_argument("--local", action="store_true",
+                       help="只导出本地包与相对 catalog；发布书源必须给 HTTPS --url-base")
     share.set_defaults(func=cmd_share)
 
     inspect = sub.add_parser("inspect-package", help="diagnose a .pagelence package")

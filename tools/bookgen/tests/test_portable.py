@@ -42,6 +42,13 @@ class PortableTest(unittest.TestCase):
         with zipfile.ZipFile(self.zip_path) as archive:
             names = set(archive.namelist())
         self.assertIn("bookgen-kit/bookgen", names)
+        self.assertIn("bookgen-kit/bookgen.py", names)
+        self.assertIn("bookgen-kit/bookgen.bat", names)
+        self.assertIn("bookgen-kit/input/sample-harbour.txt", names)
+        self.assertIn("bookgen-kit/examples/sample-harbour.txt", names)
+        self.assertIn("bookgen-kit/LICENSE", names)
+        self.assertIn("bookgen-kit/THIRD_PARTY_NOTICES.md", names)
+        self.assertIn("bookgen-kit/content/third-party/dictionaries/ecdict-license.txt", names)
         self.assertIn("bookgen-kit/lib/bookgen/cli.py", names)
         self.assertIn("bookgen-kit/lib/content.py", names)
         self.assertIn("bookgen-kit/content/taxonomy.json", names)
@@ -61,6 +68,30 @@ class PortableTest(unittest.TestCase):
         data = json.loads(result.stdout)
         self.assertEqual(data["grammarPoints"], 256)
         self.assertEqual(data["dictionaryEntries"], 38292)
+
+    def test_python_entrypoint_from_extracted_kit(self):
+        result = subprocess.run(
+            [sys.executable, "bookgen.py", "doctor"],
+            cwd=self.kit, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["grammarPoints"], 256)
+
+    def test_sample_from_docs_runs_inside_the_zip(self):
+        result = subprocess.run(
+            [
+                "sh", "bookgen", "init", "books/sample-docs",
+                "--from", "input/sample-harbour.txt",
+                "--title-en", "The Harbour Light", "--title-zh", "港灯",
+                "--author", "T", "--creator", "T", "--level", "A2",
+                "--license-type", "personal-use",
+                "--license-note", "自备文本，仅限个人使用。",
+                "--content-date", "2026-11-25", "--json",
+            ],
+            cwd=self.kit, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["chapters"], 2)
 
     def test_readable_book_from_extracted_kit(self):
         (self.kit / "input" / "book.txt").write_text(TEXT, encoding="utf-8")

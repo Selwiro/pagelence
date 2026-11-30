@@ -1,8 +1,10 @@
 """Build a self-contained distribution folder for people without the repo.
 
-The zip carries the tool, its prompts and schemas, and the two offline tables
-the generator needs (grammar library + core dictionary). It deliberately leaves
-out tests, caches and any user project under `books/` or `input/`.
+The zip carries the tool, its prompts and schemas, the two offline tables the
+generator needs (grammar library + core dictionary), the example project, the
+licence and attribution files that go with them, and both a POSIX and a Windows
+entry point. Tests, caches and any user project under `books/` or `input/` stay
+out.
 """
 
 from __future__ import annotations
@@ -11,14 +13,43 @@ import io
 import zipfile
 from pathlib import Path
 
-from .paths import data_file, sha256_of
+from .paths import ANDROID, data_file, sha256_of
 
 KIT = "bookgen-kit"
-EXCLUDED_DIRS = {"__pycache__", "tests", "books", "input", "dist", ".git"}
-EXCLUDED_FILES = {".gitignore", "AGENTS.md", "README.md", "QUICKSTART.md", "bookgen", "start.command"}
+MIN_PYTHON = "3.10"
+EXCLUDED_DIRS = {"__pycache__", "tests", "books", "input", "dist", ".git", "backup"}
+EXCLUDED_FILES = {
+    ".gitignore", "AGENTS.md", "README.md", "QUICKSTART.md", "bookgen", "start.command",
+    "portable.py",
+}
 WRAPPER = """#!/usr/bin/env sh
 # Run the kit's bookgen from any working directory: ./bookgen doctor
 exec python3 "$(dirname "$0")/lib/bookgen/__main__.py" "$@"
+"""
+WINDOWS_ENTRY = """@echo off
+rem Run the kit on Windows: bookgen doctor
+python "%~dp0bookgen.py" %*
+"""
+PYTHON_ENTRY = '''#!/usr/bin/env python3
+"""Portable kit entry point: python bookgen.py <command>."""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "lib"))
+
+from bookgen.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+RUNTIME = f"""# bookgen 便携套件
+
+需要 Python {MIN_PYTHON} 或更新版本（只用标准库，不需要 pip install）。
+
+- macOS / Linux：`./bookgen doctor`
+- Windows：`bookgen.bat doctor`，或 `python bookgen.py doctor`
+- 示例工程：`./bookgen init examples/sample-book ...` 见 `examples/README.md`
+- 许可与第三方声明：`LICENSE`、`LICENSE-CONTENT`、`NOTICE`、`THIRD_PARTY_NOTICES.md`
 """
 
 
@@ -41,9 +72,12 @@ def build_portable(out: Path, root: Path | None = None) -> dict:
     entries = _package_files(root)
     entries[f"{KIT}/bookgen"] = WRAPPER.encode("utf-8")
     entries[f"{KIT}/start.command"] = (root / "start.command").read_bytes()
-    entries[f"{KIT}/AGENTS.md"] = (root / "AGENTS.md").read_bytes()
+    entries[f"{KIT}/bookgen.py"] = PYTHON_ENTRY.encode("utf-8")
+    entries[f"{KIT}/bookgen.bat"] = WINDOWS_ENTRY.encode("utf-8")
     entries[f"{KIT}/README.md"] = (root / "README.md").read_bytes()
     entries[f"{KIT}/QUICKSTART.md"] = (root / "QUICKSTART.md").read_bytes()
+    entries[f"{KIT}/AGENTS.md"] = (root / "AGENTS.md").read_bytes()
+    entries[f"{KIT}/RUNTIME.md"] = RUNTIME.encode("utf-8")
     entries[f"{KIT}/input/.gitkeep"] = b""
     entries[f"{KIT}/books/.gitkeep"] = b""
 
@@ -53,6 +87,29 @@ def build_portable(out: Path, root: Path | None = None) -> dict:
         if not source.is_file():
             raise ValueError(f"missing library: {name}")
         entries[f"{KIT}/lib/{name}"] = source.read_bytes()
+
+    # Example project and its golden unit, so the first command in the docs has
+    # something to run against inside the ZIP itself.
+    examples = root / "examples"
+    if examples.is_dir():
+        for path in sorted(examples.rglob("*")):
+            if path.is_file():
+                entries[f"{KIT}/examples/{path.relative_to(examples).as_posix()}"] = path.read_bytes()
+        sample = examples / "sample-harbour.txt"
+        if sample.is_file():
+            # The first command in QUICKSTART reads input/sample-harbour.txt;
+            # ship it there too so the ZIP is runnable as documented.
+            entries[f"{KIT}/input/sample-harbour.txt"] = sample.read_bytes()
+
+    # Licences and attribution for the code, the reference data and ECDICT.
+    for name in ("LICENSE", "LICENSE-CONTENT", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+        source = ANDROID / name
+        if source.is_file():
+            entries[f"{KIT}/{name}"] = source.read_bytes()
+    for name in ("ecdict-license.txt", "wordnet-license.txt"):
+        source = ANDROID / "content" / "third-party" / "dictionaries" / name
+        if source.is_file():
+            entries[f"{KIT}/content/third-party/dictionaries/{name}"] = source.read_bytes()
 
     for relative, target in (
         ("grammar/grammar-library.json", "content/grammar/grammar-library.json"),
@@ -73,7 +130,10 @@ def build_portable(out: Path, root: Path | None = None) -> dict:
         for name in sorted(entries):
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (0o755 if name in {f"{KIT}/bookgen", f"{KIT}/start.command"} else 0o644) << 16
+            executable = name in {
+                f"{KIT}/bookgen", f"{KIT}/start.command", f"{KIT}/bookgen.py", f"{KIT}/bookgen.bat",
+            }
+            info.external_attr = (0o755 if executable else 0o644) << 16
             archive.writestr(info, entries[name])
     data = buffer.getvalue()
     out.write_bytes(data)
@@ -83,4 +143,12 @@ def build_portable(out: Path, root: Path | None = None) -> dict:
         "sizeBytes": len(data),
         "sha256": sha256_of(data),
         "entries": len(entries),
+        "minPython": MIN_PYTHON,
+        "entrypoints": ["bookgen", "bookgen.py", "bookgen.bat", "start.command"],
+        "examples": [name for name in sorted(entries) if name.startswith(f"{KIT}/examples/")],
+        "licences": [name for name in sorted(entries)
+                     if Path(name).name in {
+                         "LICENSE", "LICENSE-CONTENT", "NOTICE", "THIRD_PARTY_NOTICES.md",
+                         "ecdict-license.txt", "wordnet-license.txt",
+                     }],
     }

@@ -26,6 +26,7 @@ from .config import ProviderConfig, load_config, save_config
 from .creator import create_project
 from .draft import GrammarLibrary, apply_drafts, load_grammar, unit_gaps, validate_draft
 from .levels import UNIT_TARGET_WORDS
+from .licenses import SCOPE, SOURCE_TYPES, creator_license, source_license
 from .llm import ProviderError, chat_json
 from .packager import pack as pack_package
 from .paths import sha256_of
@@ -35,7 +36,7 @@ from .worksheet import make_worksheet
 
 STATIC = Path(__file__).parent / "web"
 MAX_BODY = 32 * 1024 * 1024
-LICENSE_TYPES = ["public-domain", "permission", "original", "personal-use", "custom"]
+LICENSE_TYPES = list(SOURCE_TYPES)
 
 
 class Workspace:
@@ -139,10 +140,14 @@ class GenerationJob(threading.Thread):
             if self.unit_ids:
                 pending = list(self.unit_ids)
             self._set(total=len(pending))
+            self._save_state(project, "running")
 
             for unit_id in pending:
                 if self.cancel_event.is_set():
-                    self._set(state="cancelled", finished=time.time())
+                    # The current unit has not been written, so cancelling never
+                    # leaves a half-finished model answer on disk.
+                    self._set(state="cancelled", current="", finished=time.time())
+                    self._save_state(project, "cancelled")
                     return
                 self._set(current=unit_id)
                 unit = project.unit(unit_id)
@@ -151,6 +156,8 @@ class GenerationJob(threading.Thread):
                 payload = None
                 last_errors: list[dict] = []
                 for _ in range(2):
+                    if self.cancel_event.is_set():
+                        break
                     try:
                         draft = chat_json(prompt, self.provider)
                     except ProviderError as error:
@@ -163,23 +170,66 @@ class GenerationJob(threading.Thread):
                         "\n\n上一次输出有以下错误，请修正后重新输出完整 JSON：\n"
                         + json.dumps(last_errors, ensure_ascii=False)
                     )
+                if self.cancel_event.is_set():
+                    self._set(state="cancelled", current="", finished=time.time())
+                    self._save_state(project, "cancelled")
+                    return
                 if payload is not None and not last_errors:
-                    project.save_unit(unit_id, payload)
+                    # `merge` keeps whatever the model left out, so a repair
+                    # pass over one gap never erases the other fields.
+                    project.save_unit(unit_id, payload, mode="merge")
                     self._set(done=self.done + 1)
                 else:
                     self._fail(unit_id, last_errors)
-                if self.state == "cancelled":
-                    return
+                # Persist progress after every unit, so a restart can resume
+                # from the real per-unit state instead of starting over.
+                self._save_state(project, "running")
 
             self._set(current="")
+            report = gap_report(project, grammar)
+            remaining = [unit for unit in report["units"] if unit["gaps"]]
+            meta = project.load_meta()
+            readable = meta.get("contentMode") == "readable"
             book, manifest, errors = _rebuild(project, grammar)
-            result = {"contentStatus": manifest.get("contentStatus") if manifest else None}
-            if not errors and manifest and manifest.get("contentStatus") == "complete":
+            result = {
+                "contentStatus": manifest.get("contentStatus") if manifest else None,
+                "completeUnits": report["completeUnits"],
+                "totalUnits": report["totalUnits"],
+                "remaining": len(remaining),
+                "remainingUnits": [unit["id"] for unit in remaining[:20]],
+                "errors": errors[:5],
+            }
+            if not errors and manifest and (readable or not remaining):
                 package = pack_package(project, book, manifest)
                 result.update(package)
-            self._set(result=result, state="done" if not self.failed else "done-with-errors", finished=time.time())
+                result["packaged"] = True
+            else:
+                result["packaged"] = False
+            if self.failed:
+                state = "done-with-errors"
+            elif remaining and not readable:
+                state = "done-with-gaps"
+            else:
+                state = "done"
+            self._set(result=result, state=state, finished=time.time())
+            self._save_state(project, state)
         except Exception as error:  # keep the job observable instead of dying silently
             self._set(state="error", result={"error": str(error)}, finished=time.time())
+
+    def _save_state(self, project, state: str) -> None:
+        """Persist the job result so a restart can resume from the real gaps."""
+        try:
+            path = project.reports_dir / "job.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            from .project import atomic_write_text
+
+            atomic_write_text(path, json.dumps({
+                **self.snapshot(),
+                "project": self.project_name,
+                "state": state,
+            }, ensure_ascii=False, indent=2) + "\n")
+        except OSError:
+            pass
 
 
 def _rebuild(project: Project, grammar: GrammarLibrary):
@@ -192,65 +242,27 @@ def _rebuild(project: Project, grammar: GrammarLibrary):
     return book, manifest, errors
 
 
-CC_LICENSES = {
-    "CC-BY-4.0": ("Creative Commons Attribution 4.0", "https://creativecommons.org/licenses/by/4.0/"),
-    "CC-BY-SA-4.0": ("Creative Commons Attribution-ShareAlike 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
-    "CC-BY-NC-SA-4.0": ("Creative Commons Attribution-NonCommercial-ShareAlike 4.0", "https://creativecommons.org/licenses/by-nc-sa/4.0/"),
-}
-SCOPE = "句译、导读、测验、提示、语法解析、长难句解析与版面"
-
-
 def _source_license(payload: dict) -> dict:
     kind = str(payload.get("sourceType") or payload.get("licenseType") or "").strip()
     if kind not in LICENSE_TYPES:
         raise ValueError("请选择正文权利")
-    if kind == "custom":
-        note = str(payload.get("sourceNote") or payload.get("licenseNote") or "").strip()
-        if not note:
-            raise ValueError("自定义原书许可必须写一段说明")
-        source = {"type": "custom", "name": str(payload.get("sourceCustomName") or "自定义").strip(), "note": note}
-        if payload.get("sourceUrl"):
-            source["url"] = str(payload["sourceUrl"]).strip()
-        return source
-
-    source = {"type": kind}
-    if kind == "public-domain":
-        raw = payload.get("sourceRegions") or payload.get("publicDomain") or ""
-        regions = [region.strip().upper() for region in str(raw).split(",") if region.strip()]
-        if not regions:
-            raise ValueError("公版书要填写公版地区，例如 CN,US")
-        source["publicDomain"] = regions
-    if kind in {"permission", "personal-use"}:
-        note = str(payload.get("sourceNote") or payload.get("licenseNote") or "").strip()
-        if not note:
-            raise ValueError("permission / personal-use 必须填写许可说明")
-        source["note"] = note
-    elif payload.get("sourceNote") or payload.get("licenseNote"):
-        source["note"] = str(payload.get("sourceNote") or payload["licenseNote"]).strip()
-    if payload.get("sourceUrl"):
-        source["url"] = str(payload["sourceUrl"]).strip()
-    return source
+    return source_license(
+        kind,
+        regions=payload.get("sourceRegions") or payload.get("publicDomain") or "",
+        note=str(payload.get("sourceNote") or payload.get("licenseNote") or ""),
+        url=str(payload.get("sourceUrl") or ""),
+        custom_name=str(payload.get("sourceCustomName") or ""),
+    )
 
 
 def _creator_license(payload: dict) -> dict:
-    kind = str(payload.get("creatorLicense") or "CC-BY-SA-4.0")
-    if kind in CC_LICENSES:
-        name, url = CC_LICENSES[kind]
-        return {"type": kind, "name": name, "url": url, "scope": SCOPE}
-    if kind == "all-rights-reserved":
-        return {
-            "type": kind,
-            "name": str(payload.get("creatorLicenseName") or "保留所有权利"),
-            "text": "保留所有权利。除法律允许的情形外，未经制作者许可不得复制、分发或改编。",
-            "scope": SCOPE,
-        }
-    if kind == "custom":
-        name = str(payload.get("creatorLicenseName") or "").strip()
-        note = str(payload.get("creatorLicenseText") or "").strip()
-        if not name or not note:
-            raise ValueError("自定义书籍包许可要填写名称与条款")
-        return {"type": "custom", "name": name, "text": note, "scope": SCOPE}
-    raise ValueError(f"unknown creator licence {kind!r}")
+    return creator_license(
+        str(payload.get("creatorLicense") or "CC-BY-SA-4.0"),
+        name=str(payload.get("creatorLicenseName") or ""),
+        url=str(payload.get("creatorLicenseUrl") or ""),
+        text=str(payload.get("creatorLicenseText") or ""),
+        scope=SCOPE,
+    )
 
 
 def _licenses(payload: dict) -> dict:
@@ -434,9 +446,13 @@ def make_handler(app: BookgenApp):
                 meta = project.load_meta()
                 report = gap_report(project, load_grammar())
                 package = project.dist_dir / f"{meta['id']}.pagelence"
+                identity = project.identity()
                 self._json({
                     "project": project.root.name,
                     "bookId": meta["id"],
+                    "chaptersSha256": identity["chaptersSha256"],
+                    "contentUpdatedAt": identity["contentUpdatedAt"],
+                    "sizeEstimate": meta.get("estimatedBytes"),
                     "title": meta["title"],
                     "author": meta["author"],
                     "level": meta["level"],
@@ -445,6 +461,7 @@ def make_handler(app: BookgenApp):
                     "wordCount": meta.get("wordCount"),
                     "completeUnits": report["completeUnits"],
                     "totalUnits": report["totalUnits"],
+                    "reviewedUnits": len(meta.get("reviewedUnits") or []),
                     "gaps": [unit for unit in report["units"] if unit["gaps"]],
                     "package": {
                         "exists": package.is_file(),
@@ -458,12 +475,18 @@ def make_handler(app: BookgenApp):
                 chapters = project.load_chapters()
                 overlays = project.overlays()
                 grammar = load_grammar()
+                meta = project.load_meta()
                 self._json({
+                    "targetWords": meta.get("unitTargetWords"),
+                    "estimatedBytes": meta.get("estimatedBytes"),
                     "chapters": [
                         {
                             "number": chapter["number"],
                             "title": chapter["title"],
                             "paragraphs": len(chapter["paragraphs"]),
+                            "words": sum(len(text.split()) for text in chapter["paragraphs"]),
+                            "first": chapter["paragraphs"][0][:160] if chapter["paragraphs"] else "",
+                            "last": chapter["paragraphs"][-1][:160] if chapter["paragraphs"] else "",
                             "units": [
                                 {
                                     "id": unit.id,
@@ -483,6 +506,15 @@ def make_handler(app: BookgenApp):
                 unit = project.unit(query.get("unit", ""))
                 sheet = make_worksheet(project, unit, load_grammar(), Dictionary())
                 sheet.pop("prompt", None)
+                identity = project.identity()
+                meta = project.load_meta()
+                sheet.update({
+                    "project": project.root.name,
+                    "bookId": identity["bookId"],
+                    "chaptersSha256": identity["chaptersSha256"],
+                    "unitRangesSha256": identity["unitRangesSha256"],
+                    "reviewed": unit.id in (meta.get("reviewedUnits") or []),
+                })
                 self._json(sheet)
                 return
             if path == "/api/lookup":
@@ -579,6 +611,9 @@ def make_handler(app: BookgenApp):
                     chapters=chapters,
                     input_sha256=input_sha,
                     content_mode=str(payload.get("contentMode") or "complete"),
+                    content_date=str(payload.get("contentDate") or "") or None,
+                    level_note=str(payload.get("levelNote") or ""),
+                    source_format="epub" if epub else "text",
                 )
                 self._json(result)
                 return
@@ -621,7 +656,7 @@ def make_handler(app: BookgenApp):
                     "signals": assessment["signals"],
                     "stats": assessment["stats"],
                 }
-                if payload.get("useAI"):
+                if payload.get("useAI") is True:
                     provider = app.config()
                     ok, message = provider.usable()
                     if ok:
@@ -629,18 +664,29 @@ def make_handler(app: BookgenApp):
                             answer = chat_json(prompt_for(text), provider, timeout=120)
                             level = str(answer.get("level") or "").upper()
                             if level in LEVELS:
-                                result = {
+                                # Keep the local signals next to the model's
+                                # answer; do not replace evidence with a label.
+                                result["signals"] = list(result.get("signals") or []) + [{
+                                    "name": "ai",
+                                    "label": "云端模型（用户显式选择）",
+                                    "level": level,
+                                    "weight": 0,
+                                    "detail": str(answer.get("reason") or "AI 判定"),
+                                }]
+                                result["ai"] = {
                                     "level": level,
                                     "reason": str(answer.get("reason") or "AI 判定"),
-                                    "source": "ai",
-                                    "stats": result["stats"],
                                 }
+                                result["note"] = (
+                                    str(result.get("note") or "")
+                                    + f" 云端模型另判 {level}，仅作参考；以本地信号与用户确认为准。"
+                                )
                             else:
-                                result["note"] = "AI 返回的等级不合法，已用本地评估"
+                                result["note"] = str(result.get("note") or "") + " AI 返回的等级不合法，已忽略。"
                         except ProviderError as error:
-                            result["note"] = f"AI 判定失败，已用本地评估：{error}"
+                            result["note"] = str(result.get("note") or "") + f" AI 判定失败，已忽略：{error}"
                     else:
-                        result["note"] = f"未配置可用的 API，已用本地评估（{message}）"
+                        result["note"] = str(result.get("note") or "") + f" 未配置可用的 API（{message}），只用本地评估。"
                 self._json({"ok": True, **result})
                 return
             if path == "/api/generate":
@@ -663,20 +709,47 @@ def make_handler(app: BookgenApp):
                 return
             if path == "/api/unit":
                 project = app.workspace.get(str(payload.get("project") or ""))
+                project.assert_identity(
+                    book_id=str(payload.get("bookId") or "") or None,
+                    chapters_sha256=str(payload.get("chaptersSha256") or "") or None,
+                    unit_ranges_sha256=str(payload.get("unitRangesSha256") or "") or None,
+                )
                 unit = project.unit(str(payload.get("unit") or ""))
                 draft = payload.get("draft") or {}
                 draft["unitId"] = unit.id
                 grammar = load_grammar()
-                result, errors, warnings = validate_draft(unit, draft, grammar)
+                mode = str(payload.get("mode") or "merge")
+                if mode not in {"merge", "replace", "regenerate"}:
+                    raise ValueError("mode 只能是 merge / replace / regenerate")
+                result, errors, warnings = validate_draft(
+                    unit, draft, grammar, allow_empty_sentences=(mode == "replace")
+                )
                 if errors:
                     self._json({"ok": False, "errors": errors, "warnings": warnings}, 400)
                     return
-                project.save_unit(unit.id, result)
+                written = project.save_unit(unit.id, result, mode=mode)
                 self._json({
                     "ok": True,
+                    "mode": mode,
                     "warnings": warnings,
-                    "gaps": unit_gaps(unit, result, grammar),
+                    "gaps": unit_gaps(unit, written, grammar),
+                    "identity": project.identity(),
                 })
+                return
+            if path == "/api/review":
+                project = app.workspace.get(str(payload.get("project") or ""))
+                project.assert_identity(book_id=str(payload.get("bookId") or "") or None)
+                unit = project.unit(str(payload.get("unit") or ""))
+                meta = project.load_meta()
+                reviewed = set(meta.get("reviewedUnits") or [])
+                if payload.get("reviewed"):
+                    reviewed.add(unit.id)
+                else:
+                    reviewed.discard(unit.id)
+                meta["reviewedUnits"] = sorted(reviewed)
+                project.save_meta(meta)
+                self._json({"ok": True, "reviewed": unit.id in reviewed,
+                            "reviewedUnits": len(reviewed)})
                 return
             if path == "/api/fetch":
                 from .lookup import fetch_public_domain
@@ -704,6 +777,7 @@ def make_handler(app: BookgenApp):
                     url_base=str(payload.get("urlBase") or ""),
                     allow_permission=bool(payload.get("allowPermission")),
                     min_status=str(payload.get("minStatus") or "complete"),
+                    local_only=bool(payload.get("localOnly")) or None,
                 )
                 self._json(result)
                 return

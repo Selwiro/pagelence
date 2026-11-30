@@ -36,7 +36,8 @@ Lexile、ATOS、出版社分级标注与美国年级，逐个信号列出结果�
 
 ## 循环（不要跳步）
 
-在工具文件夹里运行 `./bookgen ...`（Windows 用 `python .`）。每步加 `--json`，
+在工具文件夹里运行 `./bookgen ...`（Windows 用 `python bookgen.py ...` 或 `bookgen.bat ...`）。
+需要 Python 3.10+，只装标准库。每步加 `--json`，
 读返回值再决定下一步。一本书一个工程目录，放在 `books/<book-id>/`，**不要**把 `meta.json`
 建在工具目录根部。
 
@@ -89,7 +90,8 @@ Lexile、ATOS、出版社分级标注与美国年级，逐个信号列出结果�
 - 导读 2–3 句，先情境后钩子，**不剧透**；中文 40–90 字，英文 25–50 词。
 - 测验 2 题，考大意与因果，不考语法术语；答案位置错开；`feedback.zh` 说明依据。
 - 语法 `pointIds` **只能**从 `data.grammarCandidates` 里选；没有合适的就省略，并写
-  `explain` + `form`。`excerpt` 必须逐字取自本单元原文。
+  `explain` + `form`。`excerpt` 必须逐字取自本单元原文。`focus`、`explain`、`form`
+  写成 `{"zh": "…", "en": "…"}`（en 可省略）；App 的语法字段是本地化对象，不是裸字符串。
 - 不要改写 `source/`，不要手改 `overlays/`，不要改句子切分。
 
 ## 六条禁令

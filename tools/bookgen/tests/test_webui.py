@@ -19,6 +19,8 @@ sys.path.insert(0, str(TOOLS))
 
 from bookgen import webui  # noqa: E402
 from bookgen.config import ProviderConfig  # noqa: E402
+from bookgen.creator import create_project  # noqa: E402
+from bookgen.project import Project  # noqa: E402
 
 TEXT = """CHAPTER I. THE PIER
 
@@ -219,6 +221,73 @@ class WebUITest(unittest.TestCase):
         status, package = self.request(f"/api/download?project=harbour&token={self.app.token}", token="")
         self.assertEqual(status, 200)
         self.assertGreater(len(package), 0)
+
+
+class JobStatusTest(unittest.TestCase):
+    LICENSES = {
+        "source": {"type": "personal-use", "note": "自备文本，仅限个人使用。"},
+        "creator": {"type": "CC-BY-SA-4.0", "url": "https://creativecommons.org/licenses/by-sa/4.0/"},
+    }
+
+    def project(self, root: Path) -> Project:
+        create_project(
+            root, TEXT, title_en="Status", title_zh="状态", author="Tester",
+            creator="Tester", level="A2", licenses=self.LICENSES, target_words=250,
+            content_date="2026-11-25",
+        )
+        return Project(root)
+
+    def job(self, workspace, name, chat):
+        config = ProviderConfig(base_url="http://127.0.0.1:9/v1", model="fake")
+        original = webui.chat_json
+        webui.chat_json = chat
+        try:
+            job = webui.GenerationJob(workspace, name, config, mode="gaps")
+            job.run()
+        finally:
+            webui.chat_json = original
+        return job
+
+    def test_partial_model_answer_reports_gaps_not_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "books"
+            self.project(root / "partial")
+            workspace = webui.Workspace(root)
+
+            def partial(prompt, _config, timeout: int = 180) -> dict:
+                data = json.loads(prompt.split("下面是本单元数据：", 1)[1])
+                return {"unitId": data["unitId"], "sentences": [{"i": 1, "zh": "只有第一句。"}]}
+
+            job = self.job(workspace, "partial", partial)
+            self.assertEqual(job.state, "done-with-gaps")
+            self.assertGreater(job.result["remaining"], 0)
+            self.assertFalse(job.result["packaged"])
+            self.assertEqual(job.done, 1)
+
+    def test_cancel_discards_the_current_unit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "books"
+            project = self.project(root / "cancel")
+            workspace = webui.Workspace(root)
+
+            def cancel(prompt, _config, timeout: int = 180) -> dict:
+                data = json.loads(prompt.split("下面是本单元数据：", 1)[1])
+                job.cancel()
+                return {"unitId": data["unitId"], "sentences": [{"i": 1, "zh": "取消前的结果。"}]}
+
+            job = webui.GenerationJob(
+                workspace, "cancel", ProviderConfig(base_url="http://127.0.0.1:9/v1", model="fake"),
+                mode="gaps",
+            )
+            original = webui.chat_json
+            webui.chat_json = cancel
+            try:
+                job.run()
+            finally:
+                webui.chat_json = original
+            self.assertEqual(job.state, "cancelled")
+            self.assertEqual(project.overlays(), {})
+            self.assertEqual(job.done, 0)
 
 
 class NoKeyTest(unittest.TestCase):

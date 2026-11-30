@@ -15,6 +15,7 @@ from pathlib import Path
 from content import book_stats, meta_errors  # noqa: E402
 
 from .builder import manifest_for
+from .contract import inspect_bytes, require_valid
 from .packager import (
     MAX_PACKAGE_BYTES,
     check_entries,
@@ -72,6 +73,7 @@ def pack_builtin(book_id: str, out_dir: Path | str) -> dict:
     data = write_zip(entries)
     if len(data) > MAX_PACKAGE_BYTES:
         raise ValueError(f"package exceeds {MAX_PACKAGE_BYTES} bytes")
+    report = require_valid(data, book_id)
 
     out_dir = Path(out_dir).expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -86,6 +88,7 @@ def pack_builtin(book_id: str, out_dir: Path | str) -> dict:
         "entries": sorted(entries),
         "wordCount": stats["words"],
         "level": meta["level"],
+        "format": report["format"],
     }
 
 
@@ -94,14 +97,14 @@ def check_builtin() -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         for item in builtin_books():
             result = pack_builtin(item["id"], tmp)
-            with zipfile.ZipFile(result["package"]) as archive:
-                manifest = json.loads(archive.read("manifest.json"))
-                book = json.loads(archive.read("book.json"))
+            report = inspect_bytes(Path(result["package"]).read_bytes(), item["id"])
             results.append({
                 "id": item["id"],
-                "ok": manifest["schemaVersion"] == 2 and book["schemaVersion"] == 3,
+                "ok": report["ok"],
+                "errors": report["errors"][:5],
                 "sizeBytes": result["sizeBytes"],
                 "sha256": result["sha256"],
                 "entries": result["entries"],
+                "format": result["format"],
             })
     return {"ok": all(item["ok"] for item in results), "books": results}

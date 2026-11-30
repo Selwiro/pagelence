@@ -117,11 +117,20 @@ def _opf_path(zip_file: zipfile.ZipFile) -> str:
 
 
 def _resolve(base: str, href: str) -> str:
+    """Resolve an OPF href against the OPF's own directory.
+
+    `base` is the OPF path (`OEBPS/content.opf`, or `content.opf` when the OPF
+    sits at the ZIP root). The old `rsplit("/", 1)[0]` turned the root case into
+    `content.opf/chapter1.xhtml`, so every linked document looked missing.
+    """
     if not base:
         return href
-    from posixpath import normpath, join
+    from posixpath import dirname, join, normpath
+    from urllib.parse import unquote
 
-    return normpath(join(base.rsplit("/", 1)[0], href))
+    href = unquote(href.split("#", 1)[0])
+    folder = dirname(base)
+    return normpath(join(folder, href)) if folder else normpath(href)
 
 
 def _spine(zip_file: zipfile.ZipFile) -> tuple[list[str], dict]:
@@ -173,15 +182,20 @@ def extract_chapters(path: Path | str) -> tuple[list[dict], dict]:
 
     with zipfile.ZipFile(path) as archive:
         documents, metadata = _spine(archive)
+        read: list[str] = []
+        skipped: list[dict] = []
         front: list[str] = []
         for document in documents:
             try:
                 data = archive.read(document)
             except KeyError:
+                skipped.append({"document": document, "reason": "missing from the ZIP"})
                 continue
             items, title = _document_items(data)
             if not items:
+                skipped.append({"document": document, "reason": "no readable text"})
                 continue
+            read.append(document)
             headings = [(index, text) for index, (kind, text) in enumerate(items) if kind in {"h1", "h2"}]
             if not headings:
                 paragraphs = [text for kind, text in items if kind in {"p", "h3"}]
@@ -199,6 +213,11 @@ def extract_chapters(path: Path | str) -> tuple[list[dict], dict]:
                         front.append(text)
                     else:
                         current["paragraphs"].append(text)
+
+    metadata["spineDocuments"] = len(documents)
+    metadata["readDocuments"] = read
+    if skipped:
+        metadata["skipped"] = skipped
 
     result: list[dict] = []
     if front and sum(word_count(item) for item in front) >= 60:
@@ -218,7 +237,10 @@ def extract_chapters(path: Path | str) -> tuple[list[dict], dict]:
         result.append({"number": number, "title": {"zh": f"第 {number} 章", "en": en}, "paragraphs": paragraphs})
 
     if not result:
-        raise EpubError("EPUB 里没有可提取的正文段落")
+        detail = ""
+        if skipped:
+            detail = "；未读取：" + "、".join(item["document"] for item in skipped[:5])
+        raise EpubError(f"EPUB 里没有可提取的正文段落{detail}")
     for index, chapter in enumerate(result, start=1):
         chapter["number"] = index
         if not chapter.get("unnumbered"):

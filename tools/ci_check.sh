@@ -7,21 +7,50 @@
 #
 # 外部数据（wordfreq、ECDICT CSV、词级来源）不在仓库里，严格模式下缺失会直接
 # 失败并列出缺什么——「静默跳过」会让一次全绿的检查实际上什么都没查。
+#
+# 本脚本要在 macOS 自带的 Bash 3.2 上可跑：变量一律写 ${name}，避免与紧随其后的
+# 全角括号被当成变量名的一部分（C.UTF-8 下会报 unbound variable）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 allow_missing="${PAGELENCE_ALLOW_MISSING:-0}"
+required_platform="${PAGELENCE_COMPILE_SDK:-37}"
 
 missing() {
   local what="$1"
-  if [[ "$allow_missing" == "1" ]]; then
-    echo "skip: $what（PAGELENCE_ALLOW_MISSING=1）" >&2
+  if [[ "${allow_missing}" == "1" ]]; then
+    echo "skip: ${what}（PAGELENCE_ALLOW_MISSING=1）" >&2
   else
-    echo "error: 缺少 $what" >&2
+    echo "error: 缺少 ${what}" >&2
     echo "       安装后重跑，或显式设置 PAGELENCE_ALLOW_MISSING=1 跳过。" >&2
     exit 1
   fi
 }
+
+# 门禁开头先把 SDK 说清楚：CI 依赖 runner 预装的 API 37，本机则读 local.properties。
+sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [[ -z "${sdk_root}" && -f local.properties ]]; then
+  sdk_root="$(sed -n 's/^sdk\.dir=//p' local.properties | head -1)"
+fi
+if [[ -z "${sdk_root}" || ! -d "${sdk_root}" ]]; then
+  echo "error: 找不到 Android SDK（ANDROID_HOME / ANDROID_SDK_ROOT / local.properties 的 sdk.dir 都不可用）" >&2
+  exit 1
+fi
+# 平台目录可能是 android-37 或 android-37.0（预览版命名），两者都接受。
+platform_dir="$(ls -d "${sdk_root}"/platforms/android-"${required_platform}"* 2>/dev/null | head -1)"
+if [[ -z "${platform_dir}" ]]; then
+  echo "error: 缺少 SDK Platform ${required_platform}（${sdk_root}/platforms/android-${required_platform}*）" >&2
+  echo "       用 sdkmanager 安装 platforms;android-${required_platform} 后重跑。" >&2
+  exit 1
+fi
+if [[ ! -d "${sdk_root}/build-tools" ]] || [[ -z "$(ls -A "${sdk_root}/build-tools" 2>/dev/null)" ]]; then
+  echo "error: 缺少 Android Build-Tools（${sdk_root}/build-tools 为空）" >&2
+  exit 1
+fi
+echo "android sdk: ${sdk_root}（$(basename "${platform_dir}")，build-tools $(ls "${sdk_root}/build-tools" | tail -1)）" >&2
+if [[ "${allow_missing}" == "1" ]]; then
+  echo "note: 外部数据缺失时只跳过 wordfreq / 词级来源 / ECDICT 三项，内容与单测仍会执行" >&2
+fi
 
 python3 tools/check_strings.py
 python3 tools/migrate/import_reference_data.py --check

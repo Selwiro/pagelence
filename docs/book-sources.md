@@ -7,6 +7,22 @@
 2026-11-21 在书城右上角菜单增加「导入本地书籍包」「导入线上书籍包」与「添加源」三个入口，
 本地/线上导入走同一套包校验与安装流程（见第九节）。
 
+### 版本、包格式与最低 App 版本
+
+书包格式与 App 是两条版本线：App 只认自己实现的那一版包格式，包里的 `minAppVersionCode`
+再挡住「包比 App 新」的情况。发布新格式时必须先发支持它的 App，再上架新格式的包。
+
+| App 版本 | `versionCode` | 包格式 | 内容格式 | 目录格式 | 对旧包的处理 |
+| --- | --- | --- | --- | --- | --- |
+| 0.2.0（`v0.2.0`，`68ae7c5`） | 2 | 1 | 3 | 2 | 只读格式 1；格式 2 的包导入会失败 |
+| 0.2.1（本地源码，未发布） | 3 | 2 | 3 | 2 | 只读格式 2；格式 1 的旧包被拒绝，需用 bookgen 重新打包 |
+
+- 升级到 0.2.1 后，0.2.0 装过的书仍可读（`downloaded/` 里的 `book.json` 不变），但同一本书
+  的旧格式包不能重导；用 `tools/bookgen builtin` 或书城重新下载即可得到格式 2 的包。
+- 包内 `minAppVersionCode` 高于当前 `versionCode` 时，书城不展示、导入直接拒绝并提示升级 App。
+- 后续若要改包格式，先升 `PACKAGE_SCHEMA_VERSION`，再在 App 里同时接受「当前格式 + 上一格式只读」，
+  并把上表补一行；只读旧格式期间不允许把旧包写回磁盘。
+
 ## 一、三层来源
 
 | 层 | 内容 | 网络 | 状态 |
@@ -40,7 +56,7 @@
       "publicDomain": ["CN", "US"],
       "creatorType": "CC-BY-SA-4.0",
       "creatorUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
-      "minAppVersionCode": 1
+      "minAppVersionCode": 3
     }
   ]
 }

@@ -16,7 +16,12 @@ import json
 import re
 from pathlib import Path
 
-from manifest import PACKAGE_SCHEMA_VERSION, manifest_for
+from manifest import (
+    BOOK_SCHEMA_VERSION,
+    MIN_APP_VERSION_CODE,
+    PACKAGE_SCHEMA_VERSION,
+    manifest_for,
+)
 from root import repository_root
 from taxonomy import category_errors
 
@@ -28,8 +33,6 @@ CONTENT = ANDROID / "content"
 BOOKS = CONTENT / "books"
 BOOKS_INDEX = CONTENT / "books-index.json"
 
-#: `book.json` format.
-BOOK_SCHEMA_VERSION = 3
 #: Built-in index / package manifest format, independent from `book.json`.
 INDEX_SCHEMA_VERSION = PACKAGE_SCHEMA_VERSION
 #: Editorial source metadata in `content-src/<book>/meta.json`.
@@ -151,6 +154,11 @@ def meta_errors(meta: dict) -> list[str]:
     min_version = meta.get("minAppVersionCode")
     if type(min_version) is not int or min_version < 1:
         errors.append("minAppVersionCode must be a positive integer")
+    elif min_version < MIN_APP_VERSION_CODE:
+        errors.append(
+            f"minAppVersionCode {min_version} is below the package-format-2 floor "
+            f"{MIN_APP_VERSION_CODE}",
+        )
     if "levelNote" in meta and not str(meta["levelNote"] or "").strip():
         errors.append("levelNote is present but empty")
     errors.extend(category_errors(meta.get("category"), where="category", required=True))

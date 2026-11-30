@@ -15,13 +15,44 @@ from manifest import manifest_for  # noqa: E402
 HTML = re.compile(r"<[a-zA-Z/][^>]*>")
 
 
+def _inline_text(value) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        return str(value.get("zh") or value.get("en") or "").strip()
+    return ""
+
+
 def _slug(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return (slug or "hint")[:40]
 
 
+def _normalise_payload(payload: dict) -> dict:
+    """Accept overlays written by bookgen ≤0.3.3 and emit the app's shapes.
+
+    Old drafts stored `grammar.focus`/`explain`/`form` as bare strings and
+    `hint.example` as a string. The app decodes both as objects, so normalise at
+    build time instead of rejecting a project that was written before the fix.
+    """
+    import copy
+
+    payload = copy.deepcopy(payload or {})
+    grammar = payload.get("grammar")
+    if isinstance(grammar, dict):
+        for field in ("focus", "explain", "form"):
+            value = grammar.get(field)
+            if isinstance(value, str) and value.strip():
+                grammar[field] = {"zh": value.strip()}
+    for hint in payload.get("hints") or []:
+        if isinstance(hint, dict) and isinstance(hint.get("example"), str):
+            hint["example"] = {"en": hint["example"]}
+    return payload
+
+
 def _payloads(project: Project) -> dict[str, dict]:
-    return project.overlays()
+    return {unit_id: _normalise_payload(payload)
+            for unit_id, payload in project.overlays().items()}
 
 
 def build_book(project: Project, grammar: GrammarLibrary) -> dict:
@@ -51,7 +82,11 @@ def build_book(project: Project, grammar: GrammarLibrary) -> dict:
                     if sentence.paragraph_id == paragraph["id"]
                 ]
                 book_paragraph = {"id": paragraph["id"], "text": paragraph["text"]}
-                if any(str(translations.get(str(sentence.i)) or "").strip() for sentence in sentences):
+                # Sentence anchors are frozen from the source, not from which
+                # translations happen to exist. A hint or quiz can point at
+                # sentence 12 of a unit where only sentence 3 has a translation;
+                # dropping the other paragraphs would move every later index.
+                if payload:
                     book_paragraph["sentences"] = [
                         {
                             "text": sentence.text,
@@ -116,19 +151,44 @@ def build_book(project: Project, grammar: GrammarLibrary) -> dict:
 
     meta["wordCount"] = stats["words"]
     meta["contentStatus"] = status
-    meta["updatedAt"] = today()
+    # Content date is fixed at creation (or set explicitly); rebuilding the same
+    # content on another day must produce the same package bytes.
+    meta["updatedAt"] = meta.get("contentUpdatedAt") or meta["updatedAt"] or today()
     project.save_meta(meta)
 
-    project.book_path.write_text(dump(book), encoding="utf-8")
+    from .project import atomic_write_text
+
+    atomic_write_text(project.book_path, dump(book))
+    _record_build_provenance(project, meta, stats)
     project.reports_dir.mkdir(parents=True, exist_ok=True)
     (project.reports_dir / "gap.json").write_text(dump(gaps), encoding="utf-8")
     return book
 
 
+def _record_build_provenance(project: Project, meta: dict, stats: dict) -> None:
+    """Keep the numbers a package hash depends on next to the source hashes."""
+    from . import __version__
+
+    provenance = project.load_provenance()
+    provenance["build"] = {
+        "bookgenVersion": __version__,
+        "level": meta.get("level"),
+        "targetWords": meta.get("unitTargetWords"),
+        "contentMode": meta.get("contentMode") or "complete",
+        "chapters": stats.get("chapters"),
+        "units": stats.get("units"),
+        "words": stats.get("words"),
+        "contentUpdatedAt": meta.get("contentUpdatedAt"),
+    }
+    project.save_provenance(provenance)
+
+
 def build_manifest(project: Project, book: dict) -> dict:
     meta = project.load_meta()
     manifest = manifest_for(meta, book, _book_stats(book)["words"])
-    project.manifest_path.write_text(dump(manifest), encoding="utf-8")
+    from .project import atomic_write_text
+
+    atomic_write_text(project.manifest_path, dump(manifest))
     return manifest
 
 
@@ -270,7 +330,7 @@ def validate_book(book: dict, manifest: dict, meta: dict, grammar: GrammarLibrar
                 excerpt = str(grammar_entry.get("excerpt") or "")
                 if not excerpt or excerpt not in unit_text:
                     errors.append(f"grammar excerpt in {unit.get('id')} is not in the unit text")
-                if not str(grammar_entry.get("focus") or "").strip():
+                if not _inline_text(grammar_entry.get("focus")):
                     errors.append(f"grammar in {unit.get('id')} has no focus")
                 primary = (grammar_entry.get("pointIds") or [None])[0]
                 if primary and not grammar.known(primary):
@@ -319,9 +379,8 @@ def gap_report_units(book: dict, grammar: GrammarLibrary) -> list[dict]:
                 gaps.append("测验")
             grammar_entry = unit.get("grammar") or {}
             primary = (grammar_entry.get("pointIds") or [None])[0]
-            if not grammar_entry.get("focus") or not (primary and grammar.known(primary)) and not (
-                grammar_entry.get("explain") and grammar_entry.get("form")
-            ):
+            fallback = bool(_inline_text(grammar_entry.get("explain")) and _inline_text(grammar_entry.get("form")))
+            if not _inline_text(grammar_entry.get("focus")) or not ((primary and grammar.known(primary)) or fallback):
                 gaps.append("语法")
             units.append({"id": unit.get("id"), "gaps": gaps})
     return units

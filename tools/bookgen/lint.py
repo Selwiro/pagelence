@@ -97,6 +97,8 @@ def lint_project(project: Project, grammar: GrammarLibrary | None = None, dictio
 
         grammar_entry = payload.get("grammar") or {}
         focus = grammar_entry.get("focus", "")
+        if isinstance(focus, dict):
+            focus = focus.get("zh") or focus.get("en") or ""
         if focus and _cjk_length(focus) > 60:
             add(unit.id, "GRAMMAR_FOCUS_LONG", f"语法 focus {_cjk_length(focus)} 字，建议 ≤60")
 

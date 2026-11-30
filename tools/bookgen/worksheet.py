@@ -29,7 +29,11 @@ OUTPUT_SCHEMA = {
             "feedback": {"zh": "……"},
         }
     ],
-    "grammar": {"excerpt": "…", "pointIds": ["cefrj-…"], "focus": "……"},
+    "grammar": {
+        "excerpt": "…",
+        "pointIds": ["cefrj-…"],
+        "focus": {"zh": "……", "en": "……"},
+    },
 }
 
 

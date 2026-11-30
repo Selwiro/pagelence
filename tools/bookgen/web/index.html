@@ -186,6 +186,8 @@
             <label>等级 <select id="wizLevel"></select></label>
             <button id="wizRecommend" class="ghost">综合评估并推荐</button>
           </div>
+          <label><input id="wizUseAI" type="checkbox" style="display:inline;width:auto">
+            允许把样张发送到已配置的云端接口做 AI 判定（默认只用本地信号）</label>
           <div id="wizLevelNote" class="muted"></div>
 
           <div class="row between">
@@ -249,9 +251,14 @@
           <div class="row">
             <select id="unitSelect"></select>
             <button id="loadUnit" class="ghost">载入</button>
+            <button id="nextGap" class="ghost">下一个缺口</button>
           </div>
         </div>
-        <p class="muted">逐句改译文；提示、测验、语法用 JSON 编辑。保存时按同一套规则校验。</p>
+        <p class="muted">逐句改译文；提示、测验、语法用 JSON 编辑。保存时按同一套规则校验。人工整单元保存会覆盖本单元，清空某一格即删除该句译。</p>
+        <div class="row">
+          <label><input id="unitReviewed" type="checkbox" style="display:inline;width:auto"> 本单元人工审校完成</label>
+          <span id="reviewedSummary" class="muted"></span>
+        </div>
         <div id="unitGaps" class="summary"></div>
         <div class="row">
           <label>单元标题（中文） <input id="unitTitleZh"></label>
@@ -263,12 +270,29 @@
         </div>
         <h3>句译</h3>
         <div id="sentenceRows" class="sentences"></div>
-        <h3>提示 hints（JSON 数组）</h3>
-        <textarea id="unitHints" rows="6" class="code"></textarea>
-        <h3>测验 quiz（JSON 数组）</h3>
-        <textarea id="unitQuiz" rows="8" class="code"></textarea>
-        <h3>语法 grammar（JSON 对象）</h3>
-        <textarea id="unitGrammar" rows="6" class="code"></textarea>
+        <h3>提示 hints</h3>
+        <p class="muted">只写词典解释不了的专名、短语、语境义；0 条也合法。同一句同一 target 只写一次。</p>
+        <div id="hintRows" class="form-rows"></div>
+        <button id="addHint" class="ghost">添加提示</button>
+
+        <h3>测验 quiz</h3>
+        <div id="quizRows" class="form-rows"></div>
+        <button id="addQuiz" class="ghost">添加测验</button>
+
+        <h3>语法 grammar</h3>
+        <div class="row">
+          <label>excerpt（原文逐字） <input id="grammarExcerpt"></label>
+          <label>pointIds（逗号分隔，可空） <input id="grammarPointIds" placeholder="cefrj-66"></label>
+        </div>
+        <div class="row">
+          <label>focus 中文 <textarea id="grammarFocusZh" rows="2"></textarea></label>
+          <label>focus 英文 <textarea id="grammarFocusEn" rows="2"></textarea></label>
+        </div>
+        <div class="row">
+          <label>explain 中文（库外点） <textarea id="grammarExplainZh" rows="2"></textarea></label>
+          <label>form 中文（库外点） <textarea id="grammarFormZh" rows="2"></textarea></label>
+        </div>
+        <p class="muted">语法字段按书籍包格式写 `{zh, en?}`；库外点必须写 explain + form，库内点只写 focus。</p>
         <div class="row">
           <button id="saveUnit" class="primary">保存本单元</button>
           <button id="regenUnit" class="ghost">重新生成此单元</button>
@@ -307,6 +331,7 @@
         </div>
         <div class="row">
           <label><input id="sharePermission" type="checkbox" style="display:inline;width:auto"> 授权范围允许再分发</label>
+          <label><input id="shareLocal" type="checkbox" style="display:inline;width:auto"> 只做本地导出（不发布书源）</label>
           <button id="shareButton" class="ghost">导出分享目录</button>
         </div>
         <div id="shareResult" class="result"></div>

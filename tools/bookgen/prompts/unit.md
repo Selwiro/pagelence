@@ -9,7 +9,7 @@
    `{"kind": "word|phrase|sentence", "target": "原文原样", "sentence": 句号, "zh": "本句里的意思", "en": "一句英文解释"}`
    `target` 必须区分大小写之外原样出现在 data.sentences 的该句里；同一段同一 target 只写一条；宁缺勿滥，0 条也可以。
 6. `quiz` 写 2 题，考大意与因果，不考细节、不考语法术语。题干英文；`options` 三个英文选项；`answer` 从 0 起，两题正确位置不要相同；`feedback.zh` 1–2 句说明依据；`sentence` 指回支撑答案的句号。
-7. `grammar`：`excerpt` 必须逐字取自本单元原文；`pointIds` 只能从 data.grammarCandidates 里选 1 个（宁可选最贴近的那个，不要编造）；`focus` 1 句、≤60 汉字，只指认本句的线索，不讲通用规则。若没有合适候选，`pointIds` 省略，并写 `explain`（≤120 汉字）与 `form`（≤30 字）。
+7. `grammar`：`excerpt` 必须逐字取自本单元原文；`pointIds` 只能从 data.grammarCandidates 里选 1 个（宁可选最贴近的那个，不要编造）；`focus` 写成 `{"zh": "…", "en": "…"}`，zh 1 句、≤60 汉字，只指认本句的线索，不讲通用规则，en 同义。若没有合适候选，`pointIds` 省略，并写 `explain`（zh ≤120 汉字）与 `form`（zh ≤30 字），两者也用 `{"zh": "…", "en": "…"}`。
 8. 不得改写原文、不得加 HTML、英文界面字段（`en`）里不要写中文。
 
 只输出 JSON。下面是本单元数据：

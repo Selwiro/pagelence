@@ -1,6 +1,7 @@
 # bookgen · 把文本做成 Pagelence 书籍包
 
 给任何有英文书籍文件的人一个不用写代码的制书入口：文件进，`.pagelence` 出。
+需要 Python 3.10+（只用标准库）；Windows 用 `python bookgen.py ...` 或 `bookgen.bat ...`。
 正文一律来自用户本地文件，不从网络抓正文；有模型的人再让它生成句译、导读、
 测验与语法。产出是包格式 2、内容格式 3，与内置书走同一条导入通道。
 
@@ -29,10 +30,11 @@ Agent 会读 [AGENTS.md](AGENTS.md)，自己跑命令、自己写草稿、自己
 ./bookgen init books/harbour --from input/harbour.txt \
   --title-en "The Harbour Light" --title-zh "港灯" \
   --author "..." --creator "..." --level B1 \
-  --license-type personal-use --license-note "自备文本，仅限个人使用。"
+  --license-type personal-use --license-note "自备文本，仅限个人使用。" \
+  --creator-license CC-BY-SA-4.0 --content-date 2026-11-25
 
 ./bookgen next books/harbour --json     # action=generate_unit 时，用返回的 prompt 生成 JSON
-./bookgen apply books/harbour           # 写入草稿并校验
+./bookgen apply books/harbour           # 按补缺合并草稿并校验（--mode replace|regenerate 可整单元覆盖/归档后重做）
 ./bookgen next books/harbour --json     # 循环，直到 action=done
 ```
 
@@ -90,7 +92,9 @@ books/harbour/
 
 `lint` 报告缺句译、导读长度、`hints` 与词典重复、测验答案位置、语法 `focus` 长度，只报告不阻断。
 `share` 只放行 `public-domain` 与 `original`；`permission` 需 `--allow-permission`；
-`personal-use` 一律拒绝。目录字段按 App 内容规范 §3.6.3 的 `catalog.json`。
+`personal-use` 一律拒绝。发布书源必须给 HTTPS `--url-base`，并会按 Android catalog 规则
+校验整份目录（含 `creatorName`、`sha256`、`minAppVersionCode`）；只导出本地包用
+`--local`。Android 侧也从网络下载/直接 URL 导入两条路径拒绝 `personal-use` 包。
 
 ## 便携套件
 
@@ -100,13 +104,20 @@ books/harbour/
 ./bookgen portable --out dist/bookgen-kit.zip
 ```
 
-解压后 `bookgen-kit/` 自带工具、`AGENTS.md`、语法库与核心词典（约 2.9 MB），
+解压后 `bookgen-kit/` 自带工具、`AGENTS.md`、`examples/` 示例工程、语法库与核心词典，
 `./bookgen doctor` 应报告 256 条语法与 38,292 条词典；`input/` 放书稿，`books/` 放工程。
+套件里同时有 `bookgen.py`（Windows 与任意平台）与 `bookgen.bat`（Windows），
+以及 `LICENSE`、`LICENSE-CONTENT`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与 ECDICT/WordNet
+的许可文件。命令行入口在解压目录直接可运行，不需要仓库路径。
 
 ## 校验
 
 ```sh
-./bookgen validate books/harbour --json   # 重建并跑同一套结构校验
+./bookgen validate books/harbour --json   # 重建，并按最终包验收契约检查（与 Android 同一套规则）
+./bookgen inspect-package dist/x.pagelence
+                                         # 已有包：条目名、双版本号、许可引用、正文结构逐项诊断
+./bookgen repair-package dist/x.pagelence --out fixed.pagelence
+                                         # 修复大小写许可条目或 book.json 混入文本，修复后再完整验收
 ./bookgen gaps books/harbour --json       # 还差哪些内容
 python3 -m unittest discover -s tests     # 工具自身的测试
 ```

@@ -177,11 +177,12 @@ class ProjectTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             text_path = write_text(root, sample_text())
-            with self.assertRaises(SystemExit):
-                run([
-                    "init", str(root / "book"), "--from", str(text_path),
-                    "--title-en", "X", "--level", "A2", "--license-type", "personal-use",
-                ])
+            code, data, _raw = run([
+                "init", str(root / "book"), "--from", str(text_path),
+                "--title-en", "X", "--level", "A2", "--license-type", "personal-use",
+            ])
+            self.assertEqual(code, 1)
+            self.assertIn("许可说明", data["error"])
 
     def test_init_has_category_and_ranges(self):
         with tempfile.TemporaryDirectory() as tmp:

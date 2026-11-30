@@ -8,12 +8,18 @@ re-split (which is itself forbidden) and lets an agent return a subset.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from .paths import data_file
 from .project import Project, UnitView
 
 HINT_KINDS = {"word", "phrase", "sentence"}
+HTML = re.compile(r"<\s*/?\s*[a-zA-Z][^>]*>")
+
+
+def _has_html(value) -> bool:
+    return bool(HTML.search(str(value or "")))
 
 
 class GrammarLibrary:
@@ -76,18 +82,69 @@ def _localised(value, errors: list[dict], unit_id: str, field: str, required_en:
         _error(errors, "EMPTY_FIELD", f"{field}.zh is empty", unit_id, field)
     if required_en and not en:
         _error(errors, "EMPTY_FIELD", f"{field}.en is empty", unit_id, field)
+    if _has_html(zh) or _has_html(en):
+        _error(errors, "HTML_IN_TEXT", f"{field} 不能包含 HTML", unit_id, field)
     result = {"zh": zh}
     if en:
         result["en"] = en
     return result
 
 
+def _inline_text(value) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        return str(value.get("zh") or value.get("en") or "").strip()
+    return ""
+
+
+def _inline_localised(value, errors: list[dict], unit_id: str, field: str,
+                      required: bool = True) -> dict | None:
+    """`grammar.focus/explain/form` are `{zh, en?}` in the app schema.
+
+    bookgen ≤0.3.3 asked the model for a bare string; both shapes are accepted
+    and normalised here, so old drafts keep working and new packages decode.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            if required:
+                _error(errors, "EMPTY_FIELD", f"{field} is empty", unit_id, field)
+            return None
+        if _has_html(text):
+            _error(errors, "HTML_IN_TEXT", f"{field} 不能包含 HTML", unit_id, field)
+        return {"zh": text}
+    if not isinstance(value, dict):
+        _error(errors, "BAD_DRAFT",
+               f"{field} must be a string or an object with zh/en", unit_id, field)
+        return None
+    zh = str(value.get("zh") or "").strip()
+    en = str(value.get("en") or "").strip()
+    if not zh and not en:
+        if required:
+            _error(errors, "EMPTY_FIELD", f"{field}.zh is empty", unit_id, field)
+        return None
+    if _has_html(zh) or _has_html(en):
+        _error(errors, "HTML_IN_TEXT", f"{field} 不能包含 HTML", unit_id, field)
+    pair = {"zh": zh}
+    if en:
+        pair["en"] = en
+    return pair
+
+
 def _sentence_lookup(unit: UnitView) -> dict[int, object]:
     return {sentence.i: sentence for sentence in unit.sentences}
 
 
-def validate_draft(unit: UnitView, draft: dict, grammar: GrammarLibrary) -> tuple[dict, list[dict], list[dict]]:
-    """Return (normalised payload, errors, warnings). Errors block `apply`."""
+def validate_draft(unit: UnitView, draft: dict, grammar: GrammarLibrary,
+                   allow_empty_sentences: bool = False) -> tuple[dict, list[dict], list[dict]]:
+    """Return (normalised payload, errors, warnings). Errors block `apply`.
+
+    `allow_empty_sentences` lets the review editor submit an explicitly cleared
+    translation (empty string) without turning it into a validation error. The
+    merge step then removes exactly that index; agent drafts keep the stricter
+    rule so a model cannot claim a gap is done by returning blanks.
+    """
     errors: list[dict] = []
     warnings: list[dict] = []
     payload: dict = {}
@@ -141,7 +198,13 @@ def validate_draft(unit: UnitView, draft: dict, grammar: GrammarLibrary) -> tupl
                     continue
                 seen.add(index)
                 zh = str(item.get("zh") or "").strip()
+                if _has_html(zh):
+                    _error(errors, "HTML_IN_TEXT", f"sentence {index} 的译注不能包含 HTML", unit.id, "sentences")
+                    continue
                 if not zh:
+                    if allow_empty_sentences:
+                        translations[str(index)] = ""
+                        continue
                     _error(errors, "EMPTY_FIELD", f"sentence {index} has an empty zh", unit.id, "sentences")
                     continue
                 translations[str(index)] = zh
@@ -168,6 +231,9 @@ def validate_draft(unit: UnitView, draft: dict, grammar: GrammarLibrary) -> tupl
                     continue
                 if not target or not zh or not en:
                     _error(errors, "EMPTY_FIELD", "hint.target, hint.zh and hint.en are required", unit.id, "hints")
+                    continue
+                if _has_html(zh) or _has_html(en):
+                    _error(errors, "HTML_IN_TEXT", "hint.zh / hint.en 不能包含 HTML", unit.id, "hints")
                     continue
                 sentence_index = item.get("sentence")
                 if sentence_index is not None:
@@ -205,10 +271,22 @@ def validate_draft(unit: UnitView, draft: dict, grammar: GrammarLibrary) -> tupl
                 }
                 if sentence_index is not None:
                     hint["sentence"] = sentence_index
-                for field in ("lemma", "ipa", "pos", "example"):
+                for field in ("lemma", "ipa", "pos"):
                     value = str(item.get(field) or "").strip()
                     if value:
                         hint[field] = value
+                # The app stores `hint.example` as `{en, zh?}`, not a bare string.
+                example = item.get("example")
+                if isinstance(example, str):
+                    example = {"en": example}
+                if isinstance(example, dict):
+                    en_text = str(example.get("en") or "").strip()
+                    zh_text = str(example.get("zh") or "").strip()
+                    if en_text or zh_text:
+                        hint["example"] = {
+                            "en": en_text or zh_text,
+                            **({"zh": zh_text} if zh_text else {}),
+                        }
                 context = item.get("context")
                 if isinstance(context, dict) and str(context.get("zh") or "").strip():
                     hint["context"] = {
@@ -274,16 +352,22 @@ def validate_draft(unit: UnitView, draft: dict, grammar: GrammarLibrary) -> tupl
             _error(errors, "BAD_DRAFT", "grammar must be an object", unit.id, "grammar")
         else:
             excerpt = str(raw_grammar.get("excerpt") or "").strip()
-            focus = str(raw_grammar.get("focus") or "").strip()
+            focus = _inline_localised(
+                raw_grammar.get("focus"), errors, unit.id, "grammar.focus"
+            )
             point_ids = raw_grammar.get("pointIds")
             if not excerpt:
                 _error(errors, "EMPTY_FIELD", "grammar.excerpt is empty", unit.id, "grammar")
             elif excerpt not in unit.text:
                 _error(errors, "GRAMMAR_EXCERPT_MISSING", "grammar.excerpt is not in the unit text", unit.id, "grammar")
-            if not focus:
-                _error(errors, "EMPTY_FIELD", "grammar.focus is empty", unit.id, "grammar")
-            elif len(focus) > 90:
-                warnings.append({"code": "FOCUS_LONG", "message": "grammar.focus is longer than 90 characters", "unitId": unit.id})
+            if focus and len(_inline_text(focus)) > 90:
+                warnings.append({"code": "FOCUS_LONG", "message": "grammar.focus is longer than the house style (60–90 characters)", "unitId": unit.id})
+            explain = _inline_localised(
+                raw_grammar.get("explain"), errors, unit.id, "grammar.explain", required=False
+            ) if raw_grammar.get("explain") is not None else None
+            form = _inline_localised(
+                raw_grammar.get("form"), errors, unit.id, "grammar.form", required=False
+            ) if raw_grammar.get("form") is not None else None
             if point_ids is not None:
                 if not isinstance(point_ids, list) or any(not isinstance(pid, str) for pid in point_ids):
                     _error(errors, "BAD_DRAFT", "grammar.pointIds must be a list of strings", unit.id, "grammar")
@@ -295,8 +379,6 @@ def validate_draft(unit: UnitView, draft: dict, grammar: GrammarLibrary) -> tupl
                         if not grammar.known(pid):
                             warnings.append({"code": "GRAMMAR_POINT_UNKNOWN", "message": f"unknown grammar point {pid}; explain + form required", "unitId": unit.id})
                     primary = point_ids[0] if point_ids else None
-                    explain = str(raw_grammar.get("explain") or "").strip()
-                    form = str(raw_grammar.get("form") or "").strip()
                     if primary and not grammar.known(primary) and not (explain and form):
                         _error(errors, "GRAMMAR_POINT_UNKNOWN", f"grammar point {primary!r} is unknown; add explain and form", unit.id, "grammar")
                     if primary and grammar.known(primary) and (explain or form):
@@ -304,16 +386,19 @@ def validate_draft(unit: UnitView, draft: dict, grammar: GrammarLibrary) -> tupl
                     if not primary and not (explain and form):
                         _error(errors, "GRAMMAR_POINT_UNKNOWN", "grammar needs pointIds or explain + form", unit.id, "grammar")
             else:
-                explain = str(raw_grammar.get("explain") or "").strip()
-                form = str(raw_grammar.get("form") or "").strip()
                 if not (explain and form):
                     _error(errors, "GRAMMAR_POINT_UNKNOWN", "grammar without pointIds needs explain + form", unit.id, "grammar")
-                elif len(explain) > 140 or len(form) > 40:
+                elif len(_inline_text(explain)) > 140 or len(_inline_text(form)) > 40:
                     warnings.append({"code": "GRAMMAR_LONG", "message": "grammar explain/form is longer than the house style", "unitId": unit.id})
-            entry = {"excerpt": excerpt, "focus": focus}
+            entry = {"excerpt": excerpt}
+            if focus:
+                entry["focus"] = focus
             if point_ids:
                 entry["pointIds"] = list(dict.fromkeys(point_ids))
-            for field in ("explain", "form", "topic", "type"):
+            for field, value in (("explain", explain), ("form", form)):
+                if value:
+                    entry[field] = value
+            for field in ("topic", "type"):
                 value = str(raw_grammar.get(field) or "").strip()
                 if value:
                     entry[field] = value
@@ -339,13 +424,14 @@ def unit_gaps(unit: UnitView, payload: dict, grammar: GrammarLibrary) -> list[st
     grammar_entry = payload.get("grammar") or {}
     primary = (grammar_entry.get("pointIds") or [None])[0]
     resolved = bool(primary and grammar.known(primary))
-    fallback = bool(grammar_entry.get("explain") and grammar_entry.get("form"))
-    if not grammar_entry.get("focus") or not (resolved or fallback):
+    fallback = bool(_inline_text(grammar_entry.get("explain")) and _inline_text(grammar_entry.get("form")))
+    if not _inline_text(grammar_entry.get("focus")) or not (resolved or fallback):
         gaps.append("语法")
     return gaps
 
 
-def apply_drafts(project: Project, drafts: list[dict], grammar: GrammarLibrary) -> dict:
+def apply_drafts(project: Project, drafts: list[dict], grammar: GrammarLibrary,
+                 mode: str = "merge") -> dict:
     errors: list[dict] = []
     warnings: list[dict] = []
     applied: list[str] = []
@@ -362,7 +448,7 @@ def apply_drafts(project: Project, drafts: list[dict], grammar: GrammarLibrary) 
         warnings.extend(unit_warnings)
         if unit_errors:
             continue
-        project.save_unit(unit_id, payload)
+        project.save_unit(unit_id, payload, mode=mode)
         applied.append(unit_id)
 
     return {"applied": applied, "errors": errors, "warnings": warnings}

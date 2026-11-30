@@ -37,7 +37,20 @@
           "lemma": { "type": "string" },
           "ipa": { "type": "string" },
           "pos": { "type": "string" },
-          "example": { "type": "string" },
+          "example": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["en"],
+                "additionalProperties": false,
+                "properties": {
+                  "en": { "type": "string", "minLength": 1 },
+                  "zh": { "type": "string" }
+                }
+              }
+            ]
+          },
           "context": {
             "type": "object",
             "required": ["zh"],
@@ -88,15 +101,30 @@
           "uniqueItems": true,
           "items": { "type": "string" }
         },
-        "explain": { "type": "string" },
-        "form": { "type": "string" },
-        "focus": { "type": "string", "minLength": 1 },
+        "explain": { "$ref": "#/$defs/inline" },
+        "form": { "$ref": "#/$defs/inline" },
+        "focus": { "$ref": "#/$defs/inline" },
         "topic": { "type": "string" },
         "type": { "enum": ["new", "review"] }
       }
     }
   },
   "$defs": {
+    "inline": {
+      "description": "书籍内语法讲解：{zh, en?}；0.3.3 及更早的纯字符串仍被接受。",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "required": ["zh"],
+          "additionalProperties": false,
+          "properties": {
+            "zh": { "type": "string", "minLength": 1 },
+            "en": { "type": "string" }
+          }
+        }
+      ]
+    },
     "localised": {
       "type": "object",
       "required": ["zh", "en"],

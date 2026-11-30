@@ -5,6 +5,7 @@ const state = {
   project: null,
   structure: null,
   sheet: null,
+  epoch: 0,
   jobTimer: null,
   epubBase64: null,
   levels: {},
@@ -335,6 +336,7 @@ async function createFromWizard() {
     author: wiz.author,
     creator: wiz.creator || 'Pagelence user',
     level: wiz.level,
+    levelNote: $('wizLevelNote').textContent.trim(),
     category: wiz.category,
     descriptionZh: wiz.descZh,
     descriptionEn: wiz.descEn,
@@ -448,7 +450,8 @@ $('wizRecommend').addEventListener('click', async () => {
   $('wizRecommend').disabled = true;
   $('wizLevelNote').textContent = '评估中…';
   try {
-    const useAI = Boolean(state.bootstrap?.config?.hasKey);
+    // Sending the text to a configured cloud endpoint is an explicit choice.
+    const useAI = Boolean($('wizUseAI')?.checked);
     const data = await api('/api/level', {
       method: 'POST',
       body: {
@@ -478,6 +481,16 @@ $('wizCreate').addEventListener('click', createFromWizard);
 
 $('projectSelect').addEventListener('change', () => {
   state.project = $('projectSelect').value || null;
+  // Any in-flight editor response belongs to the previous book; drop both the
+  // cached sheet and the epoch so a late response cannot save into the new one.
+  state.epoch += 1;
+  state.sheet = null;
+  state.structure = null;
+  $('sentenceRows').innerHTML = '';
+  $('hintRows').innerHTML = '';
+  $('quizRows').innerHTML = '';
+  renderGrammar({});
+  $('unitGaps').textContent = '';
   if (state.project) { loadProject(); loadStructure(); }
 });
 $('refreshProject').addEventListener('click', refreshProjects);
@@ -490,8 +503,12 @@ async function loadProject() {
     $('projectStatus').textContent = [
       `书名：${data.title?.zh || ''} / ${data.title?.en || ''}`,
       `等级：${data.level} · ${data.wordCount} 词 · ${data.totalUnits} 个单元`,
-      `完整度：${data.completeUnits}/${data.totalUnits}（${data.contentStatus}）`,
+      data.contentMode === 'readable'
+        ? `可读版：不需要学习内容${data.package?.exists ? '，可读包已生成' : '，尚未打包'}`
+        : `完整度：${data.completeUnits}/${data.totalUnits}（${data.contentStatus}）`,
+      `人工审校：${data.reviewedUnits}/${data.totalUnits}`,
       `制作方式：${data.contentMode === 'readable' ? '只要能读' : '完整版'}`,
+      ...(data.sizeEstimate ? [`预计体积：完整版约 ${(data.sizeEstimate.estimatedCompleteBytes / 1048576).toFixed(2)} MB，可读版约 ${(data.sizeEstimate.estimatedReadableBytes / 1048576).toFixed(2)} MB${data.sizeEstimate.overEntryLimit ? '（超过 book.json 6 MiB 上限，生成前需先拆书）' : ''}`] : []),
       data.package?.exists ? `包：${(data.package.sizeBytes / 1024).toFixed(1)} KB，已生成` : '包：尚未生成',
       data.gaps.length ? `缺口单元：${data.gaps.length}` : '缺口：无',
     ].join('\n');
@@ -507,21 +524,24 @@ async function loadProject() {
 
 async function loadStructure() {
   if (!state.project) return;
+  const epoch = state.epoch;
   try {
     const data = await api(`/api/structure?project=${encodeURIComponent(state.project)}`);
+    if (epoch !== state.epoch) return;
     state.structure = data;
     const units = data.chapters.flatMap((chapter) => chapter.units);
     const words = units.reduce((sum, unit) => sum + unit.words, 0);
     $('structureSummary').textContent = `${data.chapters.length} 章 · ${units.length} 个单元 · ${words} 词`;
     $('structureBody').innerHTML = data.chapters.map((chapter) => `
-      <h3>${esc(chapter.title.zh)} <span class="muted">${esc(chapter.title.en)}</span></h3>
+      <h3>${esc(chapter.title.zh)} <span class="muted">${esc(chapter.title.en)} · ${chapter.words} 词</span></h3>
+      <p class="muted">首段：${esc((chapter.first || '').slice(0, 90))}…<br>末段：${esc((chapter.last || '').slice(-90))}</p>
       <table>
         <thead><tr><th>单元</th><th>词数</th><th>句数</th><th>缺口</th></tr></thead>
         <tbody>
           ${chapter.units.map((unit) => `
             <tr>
               <td><code>${esc(unit.id)}</code></td>
-              <td class="num">${unit.words}</td>
+              <td class="num">${unit.words}${data.targetWords && unit.words > data.targetWords * 1.15 ? ' <span class="badge warn">超长段</span>' : ''}${data.targetWords && unit.words < data.targetWords * 0.85 ? ' <span class="badge warn">偏短</span>' : ''}</td>
               <td class="num">${unit.sentences}</td>
               <td>${unit.gaps.length ? unit.gaps.map((gap) => `<span class="badge warn">${esc(gap)}</span>`).join('') : '<span class="badge ok">完整</span>'}</td>
             </tr>`).join('')}
@@ -599,20 +619,129 @@ async function pollJob() {
   $('jobBar').style.width = total ? `${Math.min(100, Math.round(((done + (job.failed || 0)) / total) * 100))}%` : '0%';
   const labels = {
     idle: '空闲', queued: '排队中', running: '生成中', done: '完成',
-    'done-with-errors': '完成（有失败）', cancelled: '已取消', error: '出错',
+    'done-with-errors': '完成（有失败）',
+    'done-with-gaps': '完成但仍有缺口',
+    cancelled: '已取消', error: '出错',
   };
   $('jobState').textContent = `${labels[job.state] || job.state}${total ? ` · ${done}/${total}` : ''}${job.current ? ` · ${job.current}` : ''}`;
   $('jobErrors').textContent = (job.errors || []).map((item) => `${item.unitId}: ${(item.errors || []).map((error) => error.message).join('；')}`).join('\n');
   if (!['queued', 'running'].includes(job.state)) {
     clearInterval(state.jobTimer);
-    if (job.result?.package) {
+    if (job.result?.packaged) {
       toast('生成完成，已自动打包');
+    } else if (job.state === 'done-with-gaps') {
+      toast(`还有 ${job.result?.remaining || 0} 个单元有缺口，未打包`, true);
+    }
+    if (job.result?.remainingUnits?.length) {
+      $('jobErrors').textContent += `\n仍有缺口：${job.result.remainingUnits.join('、')}`;
     }
     await loadProject();
     await loadStructure();
     if (job.state === 'done-with-errors') toast('部分单元失败，详见生成页', true);
   }
 }
+
+/* ---------- review forms ---------- */
+
+const HINT_KINDS = ['word', 'phrase', 'sentence'];
+
+function hintRow(hint = {}) {
+  return `<div class="form-row" data-hint>
+    <label>类型 <select data-f="kind">${HINT_KINDS.map((kind) => `<option value="${kind}"${hint.kind === kind ? ' selected' : ''}>${kind}</option>`).join('')}</select></label>
+    <label>target <input data-f="target" value="${esc(hint.target || '')}" placeholder="原文原样"></label>
+    <label>句号 <input data-f="sentence" type="number" min="1" value="${esc(hint.sentence || '')}"></label>
+    <label>中文 <input data-f="zh" value="${esc(hint.zh || '')}"></label>
+    <label>英文 <input data-f="en" value="${esc(hint.en || '')}"></label>
+    <button class="ghost" type="button" data-remove>删除</button>
+  </div>`;
+}
+
+function renderHints(hints) {
+  $('hintRows').innerHTML = (hints || []).map(hintRow).join('');
+}
+
+function collectHints() {
+  return [...document.querySelectorAll('#hintRows [data-hint]')].map((row) => {
+    const field = (name) => row.querySelector(`[data-f="${name}"]`).value.trim();
+    const hint = { kind: field('kind'), target: field('target'), zh: field('zh'), en: field('en') };
+    if (field('sentence')) hint.sentence = Number(field('sentence'));
+    return hint;
+  }).filter((hint) => hint.target || hint.zh || hint.en);
+}
+
+function quizRow(item = {}) {
+  return `<div class="form-row form-block" data-quiz>
+    <label>题干 <input data-f="question" value="${esc(item.question || '')}"></label>
+    <label>选项（每行一个，答案从 0 起） <textarea data-f="options" rows="3">${esc((item.options || []).join('\n'))}</textarea></label>
+    <div class="row">
+      <label>答案序号 <input data-f="answer" type="number" min="0" value="${esc(item.answer ?? 0)}"></label>
+      <label>句号 <input data-f="sentence" type="number" min="1" value="${esc(item.sentence || '')}"></label>
+      <label>feedback 中文 <input data-f="feedbackZh" value="${esc(item.feedback?.zh || '')}"></label>
+      <button class="ghost" type="button" data-remove>删除</button>
+    </div>
+  </div>`;
+}
+
+function renderQuiz(quiz) {
+  $('quizRows').innerHTML = (quiz || []).map(quizRow).join('');
+}
+
+function collectQuiz() {
+  return [...document.querySelectorAll('#quizRows [data-quiz]')].map((row) => {
+    const field = (name) => row.querySelector(`[data-f="${name}"]`).value.trim();
+    const options = field('options').split('\n').map((option) => option.trim()).filter(Boolean);
+    const item = {
+      question: field('question'),
+      options,
+      answer: Number(field('answer') || 0),
+      feedback: { zh: field('feedbackZh') },
+    };
+    if (field('sentence')) item.sentence = Number(field('sentence'));
+    return item;
+  }).filter((item) => item.question || item.options.length || item.feedback.zh);
+}
+
+function renderGrammar(grammar = {}) {
+  const inline = (value) => (typeof value === 'string' ? { zh: value } : (value || {}));
+  const focus = inline(grammar.focus);
+  const explain = inline(grammar.explain);
+  const form = inline(grammar.form);
+  $('grammarExcerpt').value = grammar.excerpt || '';
+  $('grammarPointIds').value = (grammar.pointIds || []).join(', ');
+  $('grammarFocusZh').value = focus.zh || '';
+  $('grammarFocusEn').value = focus.en || '';
+  $('grammarExplainZh').value = explain.zh || '';
+  $('grammarFormZh').value = form.zh || '';
+}
+
+function collectGrammar() {
+  const excerpt = $('grammarExcerpt').value.trim();
+  const focusZh = $('grammarFocusZh').value.trim();
+  const focusEn = $('grammarFocusEn').value.trim();
+  if (!excerpt && !focusZh) return undefined;
+  const grammar = { excerpt, focus: { zh: focusZh } };
+  if (focusEn) grammar.focus.en = focusEn;
+  const pointIds = $('grammarPointIds').value.split(',').map((id) => id.trim()).filter(Boolean);
+  if (pointIds.length) grammar.pointIds = pointIds;
+  const explainZh = $('grammarExplainZh').value.trim();
+  const formZh = $('grammarFormZh').value.trim();
+  if (explainZh) grammar.explain = { zh: explainZh };
+  if (formZh) grammar.form = { zh: formZh };
+  return grammar;
+}
+
+$('addHint').addEventListener('click', () => {
+  $('hintRows').insertAdjacentHTML('beforeend', hintRow({ kind: 'word' }));
+});
+$('addQuiz').addEventListener('click', () => {
+  $('quizRows').insertAdjacentHTML('beforeend', quizRow({ answer: 0 }));
+});
+['hintRows', 'quizRows'].forEach((id) => {
+  $(id).addEventListener('click', (event) => {
+    const button = event.target.closest('[data-remove]');
+    if (button) button.closest('[data-hint], [data-quiz]').remove();
+  });
+});
 
 /* ---------- review ---------- */
 
@@ -627,8 +756,11 @@ async function loadUnitList() {
 async function loadUnit() {
   const unit = $('unitSelect').value;
   if (!state.project || !unit) return;
+  const project = state.project;
+  const epoch = state.epoch;
   try {
-    const sheet = await api(`/api/unit?project=${encodeURIComponent(state.project)}&unit=${encodeURIComponent(unit)}`);
+    const sheet = await api(`/api/unit?project=${encodeURIComponent(project)}&unit=${encodeURIComponent(unit)}`);
+    if (epoch !== state.epoch || project !== state.project) return;
     state.sheet = sheet;
     const existing = sheet.data.existing || {};
     $('unitGaps').textContent = sheet.gaps.length ? `缺口：${sheet.gaps.join('、')}` : '本单元内容完整';
@@ -643,28 +775,54 @@ async function loadUnit() {
         <div class="src">${esc(sentence.text)}</div>
         <textarea rows="2" placeholder="中文句译">${esc(translations[String(sentence.i)] || '')}</textarea>
       </div>`).join('');
-    $('unitHints').value = JSON.stringify(existing.hints || [], null, 2);
-    $('unitQuiz').value = JSON.stringify(existing.quiz || [], null, 2);
-    $('unitGrammar').value = JSON.stringify(existing.grammar || {}, null, 2);
+    renderHints(existing.hints || []);
+    renderQuiz(existing.quiz || []);
+    renderGrammar(existing.grammar || {});
+    $('unitReviewed').checked = Boolean(sheet.reviewed);
     $('unitSaveState').textContent = '';
   } catch (error) { toast(error.message, true); }
 }
 
+$('nextGap').addEventListener('click', () => {
+  const select = $('unitSelect');
+  const options = [...select.options];
+  const start = Math.max(0, select.selectedIndex + 1);
+  const ordered = [...options.slice(start), ...options.slice(0, start)];
+  const next = ordered.find((option) => /缺/.test(option.textContent));
+  if (!next) { toast('没有其他缺口'); return; }
+  select.value = next.value;
+  loadUnit();
+});
+
+$('unitReviewed').addEventListener('change', async () => {
+  if (!state.sheet) return;
+  try {
+    await api('/api/review', {
+      method: 'POST',
+      body: {
+        project: state.project,
+        unit: state.sheet.unitId,
+        bookId: state.sheet.bookId,
+        reviewed: $('unitReviewed').checked,
+      },
+    });
+    await loadProject();
+  } catch (error) { toast(error.message, true); }
+});
+
 $('saveUnit').addEventListener('click', async () => {
   if (!state.sheet) { toast('先载入一个单元', true); return; }
   const unitId = state.sheet.unitId;
-  let hints, quiz, grammar;
-  try {
-    hints = JSON.parse($('unitHints').value || '[]');
-    quiz = JSON.parse($('unitQuiz').value || '[]');
-    grammar = $('unitGrammar').value.trim() ? JSON.parse($('unitGrammar').value) : undefined;
-  } catch (error) { toast(`JSON 格式有误：${error.message}`, true); return; }
+  const hints = collectHints();
+  const quiz = collectQuiz();
+  const grammar = collectGrammar();
 
   const draft = {
     unitId,
+    // A manual save is the whole visible unit: send every row, including the
+    // empty ones, so clearing a translation is an explicit, persisted choice.
     sentences: [...document.querySelectorAll('.sentence')]
-      .map((row) => ({ i: Number(row.dataset.i), zh: row.querySelector('textarea').value.trim() }))
-      .filter((item) => item.zh),
+      .map((row) => ({ i: Number(row.dataset.i), zh: row.querySelector('textarea').value.trim() })),
     hints,
     quiz,
   };
@@ -678,7 +836,15 @@ $('saveUnit').addEventListener('click', async () => {
 
   const { status, data } = await call('/api/unit', {
     method: 'POST',
-    body: { project: state.project, unit: unitId, draft },
+    body: {
+      project: state.project,
+      unit: unitId,
+      draft,
+      mode: 'replace',
+      bookId: state.sheet.bookId,
+      chaptersSha256: state.sheet.chaptersSha256,
+      unitRangesSha256: state.sheet.unitRangesSha256,
+    },
   });
   if (status >= 400) {
     $('unitSaveState').textContent = '';
@@ -742,6 +908,7 @@ $('shareButton').addEventListener('click', async () => {
         urlBase: $('shareUrlBase').value.trim(),
         allowPermission: $('sharePermission').checked,
         minStatus: $('packMin').value,
+        localOnly: $('shareLocal').checked,
       },
     });
     $('shareResult').innerHTML = `

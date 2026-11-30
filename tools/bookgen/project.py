@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import os
 import re
+import shutil
+import tempfile
+import threading
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
 from .paths import dump, sha256_of, split_sentences, word_count
+
+from manifest import MIN_APP_VERSION_CODE
 
 
 CATEGORIES = {
@@ -17,6 +24,82 @@ CATEGORIES = {
     "guides": {"id": "guides", "zh": "实用指南", "en": "Guides"},
     "other": {"id": "other", "zh": "其他读物", "en": "Other"},
 }
+
+WRITE_MODES = ("merge", "replace", "regenerate")
+
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _lock_for(root: Path) -> threading.RLock:
+    key = str(root)
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(key, threading.RLock())
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    atomic_write_bytes(path, text.encode("utf-8"))
+
+
+def atomic_write_bytes(path: Path, data: bytes) -> None:
+    """Write through a temp file in the same directory, then `os.replace`.
+
+    A generator and a WebUI save can run at the same time; a reader must see
+    either the old file or the new one, never a half-written one.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = tempfile.NamedTemporaryFile(
+        "wb", dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp", delete=False,
+    )
+    try:
+        with handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(handle.name, path)
+    except BaseException:
+        Path(handle.name).unlink(missing_ok=True)
+        raise
+
+
+def merge_payload(existing: dict, incoming: dict) -> dict:
+    """Merge a partial draft into the unit that is already on disk.
+
+    - `title` / `introduction`: only the provided language keys change;
+    - `sentences`: only the provided indexes change, and an empty string is an
+      explicit clear of that one translation;
+    - everything else (`hints`, `quiz`, `grammar`) is replaced as a whole,
+      because those fields are only meaningful complete.
+    """
+    result = copy.deepcopy(existing or {})
+    for key, value in (incoming or {}).items():
+        if key in {"title", "introduction"} and isinstance(value, dict):
+            merged = dict(result.get(key) or {})
+            for language, text in value.items():
+                text = str(text or "").strip()
+                if text:
+                    merged[language] = text
+                else:
+                    merged.pop(language, None)
+            if merged:
+                result[key] = merged
+            else:
+                result.pop(key, None)
+        elif key == "sentences" and isinstance(value, dict):
+            merged = dict(result.get(key) or {})
+            for index, text in value.items():
+                text = str(text or "").strip()
+                if text:
+                    merged[str(index)] = text
+                else:
+                    merged.pop(str(index), None)
+            if merged:
+                result[key] = merged
+            else:
+                result.pop(key, None)
+        else:
+            result[key] = copy.deepcopy(value)
+    return result
 
 
 def slug(value: str) -> str:
@@ -62,6 +145,9 @@ class Project:
         self.book_path = self.root / "book.json"
         self.manifest_path = self.root / "manifest.json"
         self.dist_dir = self.root / "dist"
+        self._units_cache: tuple | None = None
+        self._units: list[UnitView] = []
+        self.lock = _lock_for(self.root)
 
     # ---- lifecycle -----------------------------------------------------
 
@@ -78,7 +164,9 @@ class Project:
         return json.loads(self.meta_path.read_text(encoding="utf-8"))
 
     def save_meta(self, meta: dict) -> None:
-        self.meta_path.write_text(dump(meta), encoding="utf-8")
+        with self.lock:
+            atomic_write_text(self.meta_path, dump(meta))
+            self._units_cache = None
 
     def load_chapters(self) -> list[dict]:
         data = self.chapters_path.read_bytes()
@@ -90,7 +178,9 @@ class Project:
         return json.loads(data.decode("utf-8"))
 
     def save_chapters(self, chapters: list[dict]) -> None:
-        self.chapters_path.write_text(dump(chapters), encoding="utf-8")
+        with self.lock:
+            atomic_write_text(self.chapters_path, dump(chapters))
+            self._units_cache = None
 
     def load_provenance(self) -> dict:
         if not self.provenance_path.is_file():
@@ -98,7 +188,64 @@ class Project:
         return json.loads(self.provenance_path.read_text(encoding="utf-8"))
 
     def save_provenance(self, provenance: dict) -> None:
-        self.provenance_path.write_text(dump(provenance), encoding="utf-8")
+        with self.lock:
+            atomic_write_text(self.provenance_path, dump(provenance))
+
+    # ---- identity ------------------------------------------------------
+
+    def identity(self) -> dict:
+        meta = self.load_meta() if self.exists else {}
+        provenance = self.load_provenance()
+        ranges = meta.get("unitRanges")
+        ranges_sha = (
+            sha256_of(json.dumps(ranges, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+            if ranges else None
+        )
+        return {
+            "project": self.root.name,
+            "bookId": meta.get("id"),
+            "chaptersSha256": provenance.get("chaptersSha256"),
+            "unitRangesSha256": ranges_sha,
+            "contentUpdatedAt": meta.get("contentUpdatedAt"),
+        }
+
+    def assert_identity(self, *, book_id: str | None = None,
+                        chapters_sha256: str | None = None,
+                        unit_ranges_sha256: str | None = None) -> None:
+        """Refuse a write aimed at a different book or a rebuilt source."""
+        actual = self.identity()
+        if book_id and actual["bookId"] != book_id:
+            raise ValueError(
+                f"工程已不是 {book_id!r}（现在是 {actual['bookId']!r}）；"
+                "请重新载入工程后再保存"
+            )
+        if chapters_sha256 and actual["chaptersSha256"] != chapters_sha256:
+            raise ValueError(
+                "底本已重建（source/chapters.json 变了）；请重新载入工程，"
+                "旧译注已归档，不要按旧单元号覆盖"
+            )
+        if unit_ranges_sha256 and actual["unitRangesSha256"] != unit_ranges_sha256:
+            raise ValueError(
+                "单元分段已重新冻结（unitRanges 变了）；请重新载入工程后再保存，"
+                "旧单元号可能已指向另一段正文"
+            )
+
+    def backup_previous(self, stamp: str) -> Path | None:
+        """Move the old content aside before `init --force` replaces the source."""
+        movable = ["overlays", "drafts", "reports", "dist", "book.json", "manifest.json"]
+        present = [name for name in movable if (self.root / name).exists()]
+        if not present:
+            return None
+        target = self.root / "backup" / stamp
+        index = 2
+        while target.exists():
+            target = self.root / "backup" / f"{stamp}-{index}"
+            index += 1
+        target.mkdir(parents=True, exist_ok=True)
+        for name in present:
+            shutil.move(str(self.root / name), str(target / name))
+        self._units_cache = None
+        return target
 
     # ---- units ---------------------------------------------------------
 
@@ -109,8 +256,18 @@ class Project:
         return ranges
 
     def units(self) -> list[UnitView]:
-        chapters = self.load_chapters()
+        chapters_data = self.chapters_path.read_bytes()
+        expected = self.load_provenance().get("chaptersSha256")
+        if expected and sha256_of(chapters_data) != expected:
+            raise ValueError(
+                "source/chapters.json changed after init; re-run init or pass --allow-source-edit"
+            )
         ranges = self.unit_ranges()
+        key = (len(chapters_data), hash(chapters_data), json.dumps(ranges, sort_keys=True))
+        if self._units_cache == key:
+            return self._units
+
+        chapters = json.loads(chapters_data.decode("utf-8"))
         units: list[UnitView] = []
         for chapter in chapters:
             bounds = ranges.get(str(chapter["number"]))
@@ -135,6 +292,8 @@ class Project:
                             text=sentence,
                         ))
                 units.append(view)
+        self._units_cache = key
+        self._units = units
         return units
 
     def unit(self, unit_id: str) -> UnitView:
@@ -157,15 +316,61 @@ class Project:
     def overlay_path(self, chapter_number: int) -> Path:
         return self.overlays_dir / f"chapter-{chapter_number:02d}.json"
 
-    def save_unit(self, unit_id: str, payload: dict) -> None:
-        chapter = int(unit_id.split("-")[1])
-        path = self.overlay_path(chapter)
-        if path.is_file():
-            data = json.loads(path.read_text(encoding="utf-8"))
-        else:
-            data = {"schemaVersion": 1, "units": {}}
-        data.setdefault("units", {})[unit_id] = payload
-        path.write_text(dump(data), encoding="utf-8")
+    def archive_unit(self, unit_id: str, payload: dict) -> Path | None:
+        if not payload:
+            return None
+        folder = self.reports_dir / "unit-history"
+        folder.mkdir(parents=True, exist_ok=True)
+        index = 1
+        while (folder / f"{unit_id}-{index}.json").exists():
+            index += 1
+        path = folder / f"{unit_id}-{index}.json"
+        atomic_write_text(path, dump(payload))
+        return path
+
+    def save_unit(self, unit_id: str, payload: dict, mode: str = "replace") -> dict:
+        """Write one unit.
+
+        `merge` keeps every field the incoming payload does not mention,
+        `replace` overwrites the unit, and `regenerate` archives the old version
+        first. The unit must belong to the current source: a stale editor or a
+        generator working on a rebuilt book cannot write into a reused id.
+        """
+        if mode not in WRITE_MODES:
+            raise ValueError(f"write mode must be one of {WRITE_MODES}")
+        if not self.exists:
+            raise ValueError("meta.json is missing; run bookgen init first")
+        unit = self.unit(unit_id)  # raises KeyError for an unknown id
+        payload = copy.deepcopy(payload or {})
+        with self.lock:
+            existing = self.overlays().get(unit_id, {})
+            if mode == "merge":
+                payload = merge_payload(existing, payload)
+            elif mode in {"replace", "regenerate"} and existing:
+                # A manual whole-unit save or a regeneration keeps the previous
+                # version under reports/unit-history/ so it can be compared or
+                # restored; `merge` never needs it.
+                self.archive_unit(unit_id, existing)
+            if isinstance(payload.get("sentences"), dict):
+                # An empty translation is the absence of one, never a stored
+                # blank: in `merge` it has already removed the index, and in
+                # `replace` it is an explicit clear. Neither stores "".
+                payload["sentences"] = {
+                    str(index): str(text)
+                    for index, text in payload["sentences"].items()
+                    if str(text or "").strip()
+                }
+                if not payload["sentences"]:
+                    payload.pop("sentences")
+            chapter = unit.chapter_number
+            path = self.overlay_path(chapter)
+            if path.is_file():
+                data = json.loads(path.read_text(encoding="utf-8"))
+            else:
+                data = {"schemaVersion": 1, "units": {}}
+            data.setdefault("units", {})[unit_id] = payload
+            atomic_write_text(path, dump(data))
+        return payload
 
     # ---- drafts --------------------------------------------------------
 
@@ -224,7 +429,10 @@ def new_meta(
     source: dict,
     category: dict | None = None,
     content_mode: str = "complete",
+    content_updated_at: str | None = None,
+    level_note: str = "",
 ) -> dict:
+    date = content_updated_at or today()
     return {
         "schemaVersion": 2,
         "id": book_id,
@@ -232,12 +440,14 @@ def new_meta(
         "author": author,
         "creator": creator,
         "level": level,
+        **({"levelNote": level_note.strip()} if level_note.strip() else {}),
         "language": "en",
         "version": "0.1.0",
-        "minAppVersionCode": 1,
+        "minAppVersionCode": MIN_APP_VERSION_CODE,
         "contentStatus": "skeleton",
         "wordCount": 1,
-        "updatedAt": today(),
+        "updatedAt": date,
+        "contentUpdatedAt": date,
         "description": {"zh": description_zh, "en": description_en},
         "source": source,
         "licenses": licenses,

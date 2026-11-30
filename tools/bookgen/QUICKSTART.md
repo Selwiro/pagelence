@@ -1,6 +1,7 @@
 # 先试这个
 
-这个文件夹是自带数据、不依赖仓库的 bookgen。先确认环境，再用三种方式之一试。
+这个文件夹是自带数据、不依赖仓库的 bookgen。需要 Python 3.10 或更新版本，只用标准库，
+不需要 `pip install`。Windows 用 `python bookgen.py ...` 或双击命令行运行 `bookgen.bat`。
 
 ## 0. 检查环境
 
@@ -8,7 +9,8 @@
 ./bookgen doctor
 ```
 
-应看到 `grammarPoints: 256` 与 `dictionaryEntries: 38292`。Windows 用 `python bookgen doctor`。
+应看到 `grammarPoints: 256` 与 `dictionaryEntries: 38292`。
+Windows 用 `python bookgen.py doctor`（或 `bookgen.bat doctor`）。
 
 ## 1. 最快的试法：网页版
 
@@ -33,6 +35,9 @@ macOS 也可以双击 `start.command`。浏览器打开 <http://127.0.0.1:8765>�
 或本地 Ollama）。
 
 ## 2. 命令行试法
+
+便携套件里自带 `input/sample-harbour.txt`，可以直接跑完这一节；仓库里对应
+`tools/bookgen/examples/sample-harbour.txt`。
 
 ```sh
 ./bookgen init books/sample --from input/sample-harbour.txt \
