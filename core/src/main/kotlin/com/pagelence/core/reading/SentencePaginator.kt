@@ -65,8 +65,16 @@ object SentencePaginator {
         }
 
         sentences.forEach { sentence ->
-            val cost = sentence.leadingHeightPx + sentence.heightPx
-            if (chunks.isNotEmpty() && pageHeight + cost > pageHeightPx) flush()
+            if (chunks.isNotEmpty() &&
+                pageHeight + sentence.leadingHeightPx + sentence.heightPx > pageHeightPx
+            ) {
+                flush()
+            }
+            // The paragraph gap belongs between paragraphs, never at the top of
+            // a page: a page that starts with a new paragraph used to begin one
+            // gap lower than a page that starts mid-paragraph.
+            val leading = if (chunks.isEmpty()) 0 else sentence.leadingHeightPx
+            val cost = leading + sentence.heightPx
             val last = chunks.lastOrNull()
             if (last != null &&
                 last.paragraphId == sentence.paragraphId &&

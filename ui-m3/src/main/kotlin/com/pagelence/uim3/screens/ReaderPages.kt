@@ -373,7 +373,7 @@ internal fun TextPageView(
                     .padding(horizontal = horizontalPadding, vertical = 10.dp)
                     .readerBlankTap { offset -> onBlankTapAt(textLeftPx + offset.x) },
             ) {
-                page.chunks.forEach { chunk ->
+                page.chunks.forEachIndexed { chunkIndex, chunk ->
                     ParagraphChunkView(
                         strings = strings,
                         state = state,
@@ -386,6 +386,7 @@ internal fun TextPageView(
                         onSentenceLongPress = onSentenceLongPress,
                         onBlankTapInPage = onBlankTapAt,
                         textLeftInPagePx = textLeftPx,
+                        isPageStart = chunkIndex == 0,
                     )
                 }
             }
@@ -453,9 +454,11 @@ internal fun ParagraphChunkView(
     onSentenceLongPress: (String, SentenceUi) -> Unit,
     onBlankTapInPage: ((Float) -> Unit)? = null,
     textLeftInPagePx: Float = 0f,
+    /** The first chunk of a page: its paragraph gap is suppressed (T185). */
+    isPageStart: Boolean = false,
 ) {
     val paragraph = state.paragraphs.firstOrNull { it.id == chunk.paragraphId } ?: return
-    if (chunk.sentenceStart == 0) {
+    if (chunk.sentenceStart == 0 && !isPageStart) {
         Spacer(Modifier.height(state.preference.paragraphSpacing.verticalGap()))
     }
     val end = chunk.sentenceEndExclusive.coerceAtMost(paragraph.sentences.size)

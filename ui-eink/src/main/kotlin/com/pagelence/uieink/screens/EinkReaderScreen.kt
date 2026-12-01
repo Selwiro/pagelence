@@ -635,19 +635,22 @@ private fun TextPageView(
                 }
                 .padding(horizontal = margin),
         ) {
-            page.chunks.forEach { chunk ->
-                val paragraph = state.paragraphs.firstOrNull { it.id == chunk.paragraphId } ?: return@forEach
+            page.chunks.forEachIndexed { chunkIndex, chunk ->
+                val paragraph = state.paragraphs.firstOrNull { it.id == chunk.paragraphId }
+                    ?: return@forEachIndexed
                 val sentenceCount = paragraph.sentences.size
                 val start = chunk.sentenceStart.coerceIn(0, sentenceCount)
                 val end = chunk.sentenceEndExclusive.coerceIn(start, sentenceCount)
-                if (start == end) return@forEach
+                if (start == end) return@forEachIndexed
                 paragraph.sentences.subList(start, end).forEachIndexed { index, sentence ->
-                    // 段首留白与分页测量里的 22dp 对应，段内句子之间 4dp。
-                    Spacer(
-                        Modifier.height(
-                            if (index == 0) einkParagraphSpacing(state.preference) else 4.dp,
-                        ),
-                    )
+                    // 段首留白与分页测量里的一致；页首不加段间距（T185），
+                    // 段内句子之间 4dp。
+                    val gap = when {
+                        index > 0 -> 4.dp
+                        chunkIndex == 0 -> 0.dp
+                        else -> einkParagraphSpacing(state.preference)
+                    }
+                    if (gap > 0.dp) Spacer(Modifier.height(gap))
                     InkSentence(
                         sentence = sentence,
                         paragraphId = paragraph.id,
