@@ -261,9 +261,9 @@ lint 与 `catalog.json` 分享。用法见 [`tools/bookgen/README.md`](tools/boo
 ## 下载
 
 - 官网：<https://selwiro.github.io/pagelence/>
-- 最新开发版（0.2.0，签名 release）：<https://github.com/Selwiro/pagelence/releases/tag/v0.2.0>
-  - 大小 13,050,047 字节（12.4 MB）
-  - SHA-256 `d211466ff60e3ebf79a5256580a589fccc2d295a740d861f7c901638552177c2`
+- 最新开发版（0.2.1，签名 release）：<https://github.com/Selwiro/pagelence/releases/tag/v0.2.1>
+  - 普通版 `pagelence-0.2.1-release.apk`：6,201,022 字节（5.9 MB），SHA-256 `81403c11498df2e9f8fb5567f8c52d1003c24a0bc64103be41bded27d41e8e48`
+  - 墨水屏版 `pagelence-eink-0.2.1-release.apk`：5,701,534 字节（5.4 MB），SHA-256 `e9ed011ef16e475eec2266ef529c5cbe14f9679bd8ead76303acfbaef309dcf5`
 - 官网源文件只在 [`gh-pages` 分支](https://github.com/Selwiro/pagelence/tree/gh-pages) 维护，不放进 `main`；GitHub Pages 从该分支根目录输出。
 
 这是开发版，界面与内容仍会调整。安装、覆盖升级与卸载会清掉本地进度的注意事项见下一节。
